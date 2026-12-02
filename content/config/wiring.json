@@ -1,0 +1,41 @@
+{
+  ":version": 3,
+  ":names": ["wires", "bindings"],
+  ":type": "multi-sheet",
+  "wires": {
+    "total": 1,
+    "offset": 0,
+    "limit": 1,
+    "data": [
+      {
+        "page": "/providers",
+        "sourceBlock": "search-filter-1",
+        "sourcePort": "filterState",
+        "targetBlock": "records-list-1",
+        "targetPort": "filterState",
+        "transform": "passthrough",
+        "urlSync": "q,specialty,location"
+      }
+    ]
+  },
+  "bindings": {
+    "total": 2,
+    "offset": 0,
+    "limit": 2,
+    "data": [
+      {
+        "page": "/providers",
+        "blockId": "search-filter-1",
+        "dataSource": "/data/providers.json",
+        "facetColumns": "specialty,location,accepting_new"
+      },
+      {
+        "page": "/providers",
+        "blockId": "records-list-1",
+        "dataSource": "/data/providers.json",
+        "layout": "cards",
+        "facetColumns": ""
+      }
+    ]
+  }
+}
