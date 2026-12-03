@@ -1,0 +1,25 @@
+# EDS Edge Relay — Cloudflare Worker configuration.
+#
+# SECRETS ARE NOT STORED IN THIS FILE. Set each with `wrangler secret put`:
+#   npx wrangler secret put RESEND_API_KEY        # Resend API key (email delivery)
+#   npx wrangler secret put RESEND_FROM           # e.g. "EDS Relay <noreply@yourdomain.com>"
+#   npx wrangler secret put TURNSTILE_SECRET_KEY  # Cloudflare Turnstile site key (spam protection)
+# Without TURNSTILE_SECRET_KEY the relay runs in dev mode (verification skipped).
+
+name = "edge-relay"
+main = "index.js"
+compatibility_date = "2026-11-01"
+
+# D1 database that stores leads. Create with `npx wrangler d1 create leads-db`
+# and paste the emitted database_id below, then apply the schema:
+#   npx wrangler d1 execute leads-db --file schema.sql
+[[d1_databases]]
+binding = "LEADS_DB"
+database_name = "leads-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+# Optional: move schema.sql into a migrations/ dir and use this instead of
+# one-off `wrangler d1 execute` calls.
+# migrations_dir = "./migrations"
+
+[vars]
+# Non-secret runtime variables. None are required today; add here if needed.

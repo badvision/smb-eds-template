@@ -1,0 +1,72 @@
+.smart-form form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.smart-form .field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+.smart-form label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.smart-form input,
+.smart-form select,
+.smart-form textarea {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.smart-form .invalid {
+  border-color: #dc2626;
+}
+
+.smart-form .cf-turnstile {
+  margin: 0.25rem 0;
+}
+
+.smart-form button[type="submit"] {
+  align-self: flex-start;
+  padding: 0.4rem 1rem;
+  border: 1px solid #1d4ed8;
+  border-radius: 6px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.smart-form button[type="submit"]:hover {
+  background: #1e40af;
+}
+
+.smart-form button[type="submit"]:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.smart-form-status {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.smart-form-status:empty {
+  display: none;
+}
+
+.smart-form-status.ok {
+  color: #166534;
+}
+
+.smart-form-status.error {
+  color: #b91c1c;
+}

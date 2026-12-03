@@ -1,0 +1,54 @@
+/* Doc Library (P3) */
+
+.doc-library .count {
+  margin: 0 0 8px;
+  font-size: 0.875rem;
+  color: var(--body-color, #555);
+}
+
+.doc-library table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.doc-library th {
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 2px solid var(--light-gray, #ddd);
+}
+
+.doc-library td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--light-gray, #ddd);
+  vertical-align: top;
+}
+
+.doc-library a {
+  color: var(--accent, #005063);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.doc-library a:hover {
+  text-decoration: underline;
+}
+
+.doc-library .badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--light-gray, #eee);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.doc-library .size {
+  white-space: nowrap;
+  color: var(--body-color, #555);
+}
+
+.doc-library .empty {
+  padding: 16px 0;
+  color: var(--body-color, #555);
+}

@@ -1,0 +1,48 @@
+/* Interactive Tool (P5) */
+
+.interactive-tool .shell {
+  max-width: 560px;
+}
+
+.interactive-tool .estimator {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  margin: 12px 0;
+}
+
+.interactive-tool .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.875rem;
+}
+
+.interactive-tool input.quantity,
+.interactive-tool select.option {
+  padding: 6px 8px;
+  border: 1px solid var(--light-gray, #ccc);
+  border-radius: 4px;
+  font: inherit;
+  min-width: 120px;
+}
+
+.interactive-tool button[type='submit'] {
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--accent, #005063);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.interactive-tool button[type='submit']:hover {
+  opacity: 0.9;
+}
+
+.interactive-tool .result {
+  font-weight: 600;
+  font-size: 1.0625rem;
+}
