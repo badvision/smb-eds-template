@@ -1,0 +1,79 @@
+.records-list .count {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #666;
+}
+
+.records-list .empty-state {
+  margin: 0;
+  color: #666;
+  font-style: italic;
+}
+
+.records-list .cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.records-list .card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+}
+
+.records-list .card h3 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.records-list .card .meta {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #666;
+}
+
+.records-list .card .bio {
+  flex: 1;
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.records-list .cta {
+  align-self: flex-start;
+  padding: 0.4rem 1rem;
+  border: 1px solid #1d4ed8;
+  border-radius: 6px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.records-list .cta:hover {
+  background: #1e40af;
+}
+
+.records-list table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.records-list th,
+.records-list td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.records-list th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #666;
+}

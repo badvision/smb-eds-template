@@ -1,0 +1,298 @@
+/*
+ * Visual Wiring Studio — shared styles (Phase A)
+ * ============================================================
+ * Single source of truth for BOTH surfaces:
+ *   - the in-page <eds-wiring-overlay> (wiring-overlay.js injects this text
+ *     into its Shadow DOM root)
+ *   - the Sidekick palette studio (index.html <link>s this file)
+ *
+ * Design goals (plan: "neutral, high-contrast wire colors, works over
+ * arbitrary page backgrounds"):
+ *   - Nodes are solid (near-white) cards so they read on light or dark pages.
+ *   - Wires are a high-contrast amber with a dark halo underlay so they stay
+ *     visible over any content; input ports are cyan, output ports amber.
+ *   - The "WIRING MODE" badge is deliberately loud (bright pill, pulse) so an
+ *     author always knows the overlay is on and it is NOT site content.
+ *   - The overlay is click-through (pointer-events:none) except on the nodes,
+ *     wires, inspector, and status bar.
+ */
+
+.eds-canvas {
+  /* Shared palette (redeclared here so it resolves inside the overlay's
+     Shadow DOM, where :root variables do not reach). */
+  --wire: #f59e0b;
+  --wire-halo: rgba(15, 23, 42, 0.65);
+  --wire-selected: #fde047;
+  --wire-draft: rgba(245, 158, 11, 0.7);
+  --in: #0ea5e9;
+  --out: #f59e0b;
+  --node-bg: #ffffff;
+  --node-fg: #0f172a;
+  --node-border: #0f172a;
+  --node-selected: #f59e0b;
+  --panel-bg: #0f172a;
+  --panel-fg: #e2e8f0;
+  --badge-bg: #f59e0b;
+  --badge-fg: #1a1206;
+
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--node-fg);
+}
+
+/* Overlay host: full-viewport, click-through, with a faint scrim for contrast
+   over arbitrary page backgrounds (only present on the in-page overlay). */
+.eds-overlay-host {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  pointer-events: none;
+}
+.eds-overlay-host::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.16);
+  pointer-events: none;
+}
+
+/* ------------------------------- Wires ------------------------------- */
+.eds-wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.eds-wire-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.eds-wire-line {
+  fill: none;
+  stroke: var(--wire);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  paint-order: stroke;
+}
+/* dark halo underlay for contrast */
+.eds-wire-line { stroke: var(--wire); }
+.eds-wire--selected .eds-wire-line { stroke: var(--wire-selected); stroke-width: 3.5; }
+.eds-wire--draft .eds-wire-line { stroke: var(--wire-draft); stroke-dasharray: 6 5; }
+.eds-wire-label {
+  fill: #ffffff;
+  stroke: rgba(15, 23, 42, 0.85);
+  stroke-width: 3;
+  paint-order: stroke;
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+/* ------------------------------- Nodes ------------------------------- */
+.eds-nodes { position: absolute; inset: 0; pointer-events: none; }
+.eds-node {
+  position: absolute;
+  pointer-events: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--node-bg);
+  color: var(--node-fg);
+  border: 2px solid var(--node-border);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.35);
+  cursor: pointer;
+  overflow: hidden;
+}
+.eds-node--selected {
+  border-color: var(--node-selected);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.45), 0 4px 14px rgba(2, 6, 23, 0.4);
+  z-index: 5;
+}
+.eds-node-title {
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.eds-node-ports { display: flex; flex-direction: column; gap: 3px; }
+.eds-port {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.eds-port--out {
+  background: rgba(245, 158, 11, 0.16);
+  color: #7c4a03;
+  border: 1.5px solid var(--out);
+  cursor: grab;
+}
+.eds-port--out:active { cursor: grabbing; }
+.eds-port--in {
+  background: rgba(14, 165, 233, 0.16);
+  color: #0b4a6b;
+  border: 1.5px solid var(--in);
+}
+.eds-node-ds {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: #334155;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ------------------------------- Badge ------------------------------- */
+.eds-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  pointer-events: none;
+  padding: 5px 12px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(2, 6, 23, 0.4);
+  animation: eds-badge-pulse 1.6s ease-in-out infinite;
+}
+.eds-badge--palette { position: static; animation: none; }
+@keyframes eds-badge-pulse {
+  0%, 100% { box-shadow: 0 3px 10px rgba(2, 6, 23, 0.4); }
+  50%      { box-shadow: 0 3px 0 4px rgba(245, 158, 11, 0.35); }
+}
+
+/* ------------------------------ Inspector ---------------------------- */
+.eds-inspector {
+  position: fixed;
+  top: 60px;
+  right: 12px;
+  z-index: 10;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 84px);
+  overflow: auto;
+  pointer-events: auto;
+  background: var(--panel-bg);
+  color: var(--panel-fg);
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: 0 8px 28px rgba(2, 6, 23, 0.5);
+}
+.eds-inspector-section { padding: 8px 0; border-bottom: 1px solid rgba(226, 232, 240, 0.16); }
+.eds-inspector-section:last-child { border-bottom: none; }
+.eds-inspector-section--upcoming { opacity: 0.82; }
+.eds-inspector-title {
+  font-weight: 700;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #fbbf24;
+  margin-bottom: 8px;
+}
+.eds-inspector-row { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0; }
+.eds-inspector-value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: #cbd5e1; }
+.eds-field { display: block; margin: 8px 0; }
+.eds-field-label { display: block; font-size: 11px; color: #94a3b8; margin-bottom: 3px; }
+.eds-field input, .eds-field select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: #1e293b;
+  color: #f1f5f9;
+  font-size: 12.5px;
+}
+.eds-field input:disabled { opacity: 0.5; }
+.eds-inspector-empty { color: #94a3b8; font-size: 12.5px; }
+.eds-btn {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: #334155;
+  color: #f1f5f9;
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.eds-btn--danger { background: #b91c1c; }
+.eds-btn:hover { filter: brightness(1.12); }
+
+/* ----------------------------- Status bar ---------------------------- */
+.eds-status-bar {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 14px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(2, 6, 23, 0.5);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.eds-status { font-weight: 600; font-size: 12.5px; color: #fbbf24; }
+.eds-status-hint { font-size: 11.5px; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------------------------- Palette shell -------------------------- */
+body { margin: 0; background: #0b1220; color: #e2e8f0; }
+.eds-palette-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 12px;
+  background: #0f172a;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+.eds-context { font-size: 12px; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.eds-canvas-host {
+  position: relative;
+  overflow: auto;
+  height: calc(100vh - 48px);
+  /* schematic nodes are absolutely positioned inside .eds-canvas */
+}
+.eds-canvas--schematic { min-height: 100%; }
+
+/* dark sidekick theme parity (Sidekick passes ?theme=light|dark) */
+body[data-theme="light"] { background: #f1f5f9; color: #0f172a; }
+body[data-theme="light"] .eds-palette-head { background: #ffffff; border-bottom-color: rgba(15, 23, 42, 0.15); }
+body[data-theme="light"] .eds-context,
+body[data-theme="light"] .eds-status { color: #334155; }

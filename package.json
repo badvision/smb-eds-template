@@ -1,0 +1,1 @@
+{ "name": "smb-eds-template", "type": "module", "scripts": { "test": "node --test" } }
