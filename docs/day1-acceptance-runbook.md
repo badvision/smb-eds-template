@@ -35,7 +35,52 @@ One-time provisioning of a customer site from the template.
    e.g. `https://main--<site>--<org>.aem.page/scripts/scripts.js`.
    - Note: EDS preview hosts are **`.aem.page`**, **not** `.hlx.page`.
 
-## 2. Day-0 — Sidekick plugin registration
+## 2. Day-0 — Troubleshooting: content pages 404 but `/` is live (Code Sync content-bus not ingesting)
+
+**Symptom.** After installing AEM Code Sync, the preview serves `/` (from
+`content/index.html`) and static assets (`/scripts/*.js`) with 200, but the other
+content paths 404:
+
+```
+/providers            -> 404  x-error: failed to load /providers.md from content-bus: 404
+/config/wiring.json   -> 404  x-error: failed to load /config/wiring.json: 404
+/data/providers.json  -> 404  x-error: failed to load /data/providers.json: 404
+```
+
+This is **not** normal sync lag — it persists well past the usual few-minute
+initial sync.
+
+**Diagnose (rule out the repo before escalating to Adobe):**
+
+1. `git fetch origin && git ls-tree -r origin/main --name-only` — confirm every
+   content path (`content/*.html`, `content/config/*.json`, `content/data/*.json`,
+   `scripts/*`) is on `origin/main`. If any are missing, it's a push problem —
+   re-push.
+2. Check `.hlxignore`, `.gitignore`, and any `fstab.yaml`/`helix-*.yml` — confirm
+   none exclude `content/`, `config/`, or `data/`. (A bare `.*` in `.hlxignore` is
+   correct.)
+3. If the repo is correct, nudge a resync with a commit that makes the content
+   files "changed." Use a **full touch** — touch every content path (an HTML
+   comment in each `.html` + a trailing newline in each `.json`, keeping JSON
+   valid), then commit + push. A single-file nudge can be skipped by a
+   diff-based resync.
+4. Poll `/providers` (and the JSON paths) for up to ~10 min after the push.
+
+**If nudges don't resolve it (content-bus stuck at the service level):** it's an
+Adobe-side Code Sync content-bus issue — the service ingested `index` but never
+the rest, and git pushes alone won't complete it. Unblock, in order of likelihood:
+
+1. Check the **Code Sync sync status** for the site/repo for a stuck/failed sync
+   and use its **retry/resync** control.
+2. **Re-save / re-approve the AEM Code Sync app installation** on the repo
+   (GitHub → Settings → Code Sync → Save) to re-register webhooks and force a
+   fresh sync.
+3. **Edge Delivery / AEM admin:** force a content-bus resync/flush for the site.
+
+Once the content-bus resyncs the paths come up and the seeded content serves —
+verify against the live-acceptance checks in this runbook.
+
+## 3. Day-0 — Sidekick plugin registration
 
 Register the two Sidekick v7 `plugins[]` records that power the Visual Wiring Studio:
 
@@ -51,7 +96,7 @@ Service takes precedence):
 1. **Configuration Service (primary)** — add both entries to the site's `sidekick` object at `sites/{site}/sidekick` (`/{org}/sites/{site}` → `sidekick`).
 2. **`/tools/sidekick/config.json` (fallback)** — keep the equivalent records in the repo file for repo-sourced or not-yet-provisioned sites.
 
-## 3. Day-0 — Deploy the Edge Relay (optional, needed for form delivery)
+## 4. Day-0 — Deploy the Edge Relay (optional, needed for form delivery)
 
 Only required if the site will deliver `smart-form` submissions (Phase B+).
 Exact `wrangler` steps (login → `d1 create` → apply `schema.sql` → secrets → `deploy`)
@@ -63,7 +108,7 @@ as the binding's `webhookUrl` in the Studio inspector. The relay resolves the ac
 delivery destination server-side from the site's published `/config/wiring.json`
 (anti-open-relay; see the relay README's *Anti-open-relay design* section).
 
-## 4. Day-1 — Zero-Git authoring test (core acceptance, plan §5 gate 1)
+## 5. Day-1 — Zero-Git authoring test (core acceptance, plan §5 gate 1)
 
 The end-to-end acceptance: a **non-developer**, **in the browser only** (Chrome/Edge +
 Sidekick v7), on the fresh Day-0 site. No CLI, no Git, no YAML, no code.
@@ -85,26 +130,26 @@ Sidekick v7), on the fresh Day-0 site. No CLI, no Git, no YAML, no code.
 **0 repo commits**. (Phase A gate: the `search-filter -> records-list` half with live
 filtering + URL sync must pass on its own; step 5 is the full Phase B flow.)
 
-## 5. Acceptance gates to check
+## 6. Acceptance gates to check
 
 Restated from [plan §5 — Verification & SMB Usability Acceptance Gates](../../mining/reports/graph-overlay-plan.md):
 
-- [ ] **1. Zero-Git Day-1 (<5 min, 0 commits)** — non-developer completes §4 end-to-end under 5 minutes; `git status` shows 0 repo commits.
+- [ ] **1. Zero-Git Day-1 (<5 min, 0 commits)** — non-developer completes §5 end-to-end under 5 minutes; `git status` shows 0 repo commits.
 - [ ] **2. Production Leak Immunity** — publish all pages to `.aem.live`: unauthenticated visitors see zero `<eds-wiring-overlay>` UI (no Sidekick → no toggle), and no `blocks/graph/` exists in `/blocks/`; relay routing is server-verified so raw emails can't be abused as an open relay.
 - [ ] **3. Dual-backend (hlx5/hlx6) parity** — Studio read/write/preview round-trips `/config/wiring.json` against both `admin.da.live/source/...` (multipart/form-data, hlx5) and `api.aem.live/.../source/...` (application/json, hlx6), with HTTP 200/202.
 - [ ] **4. Edit/Admin + Preview coverage** — `isPalette` Studio opens and saves inside `da.live` Edit (where `event` plugins are suppressed); `custom:wiring-toggle` opens the overlay anchored to live DOM blocks on `https://<branch>--<site>--<org>.aem.page/`.
 - [ ] **5. Performance** — `scripts/block-bus.js` ≤ 3.5 KB gzipped; pages without dynamic blocks make 0 extra network requests (no `/config/wiring.json` fetch); `/tools/sidekick/wiring/*` is 100% lazy-loaded, preserving Lighthouse scores.
 - [ ] **6. Scope/ceiling honesty** — P6 ≤ 1,000 rows and P3 ≤ 10 GB ceilings hold (Studio warns above them); P4 Portals and P8 Commerce are out of scope and never wired; Edge Relay free tiers documented as non-SLA capacity.
 
-## 6. Open verification notes
+## 7. Open verification notes
 
 Honest status of what is *not* yet proven on a live site:
 
 - In-browser overlay/palette **rendering** and real **`da.live` Source round-trips**
   (hlx5/hlx6 write-back + preview triggers) are covered by **logic-level unit tests
   (40 unit tests)** but have **not yet been verified against a live site**.
-- Sections 1–4 of this runbook **close that gap**: run them on a real Day-0 site and
-  record results against the §5 gates. Any failure there is a real integration bug,
+- Sections 1–5 of this runbook **close that gap**: run them on a real Day-0 site and
+  record results against the §6 gates. Any failure there is a real integration bug,
   not a unit-test artifact.
 - Also still flagged in the plan's open questions (see `sidekick-config.md`): IMS silent
   token acquisition with third-party cookies blocked (one-time IMS popup fallback) and
