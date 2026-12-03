@@ -3,9 +3,9 @@
   ":names": ["wires", "bindings"],
   ":type": "multi-sheet",
   "wires": {
-    "total": 1,
+    "total": 2,
     "offset": 0,
-    "limit": 1,
+    "limit": 2,
     "data": [
       {
         "page": "/providers",
@@ -15,13 +15,22 @@
         "targetPort": "filterState",
         "transform": "passthrough",
         "urlSync": "q,specialty,location"
+      },
+      {
+        "page": "/providers",
+        "sourceBlock": "records-list-1",
+        "sourcePort": "selectedItem",
+        "targetBlock": "smart-form-1",
+        "targetPort": "prefill",
+        "transform": "map:title->provider_name,location->office_location",
+        "urlSync": ""
       }
     ]
   },
   "bindings": {
-    "total": 2,
+    "total": 3,
     "offset": 0,
-    "limit": 2,
+    "limit": 3,
     "data": [
       {
         "page": "/providers",
@@ -35,6 +44,15 @@
         "dataSource": "/data/providers.json",
         "layout": "cards",
         "facetColumns": ""
+      },
+      {
+        "page": "/providers",
+        "blockId": "smart-form-1",
+        "dataSource": "/data/appointment.json",
+        "notifyEmail": "intake@example.com",
+        "spamProtection": "",
+        "confirmationMessage": "Thanks! Our scheduling desk will confirm within 1 business day.",
+        "webhookUrl": ""
       }
     ]
   }
