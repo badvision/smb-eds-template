@@ -35,50 +35,55 @@ One-time provisioning of a customer site from the template.
    e.g. `https://main--<site>--<org>.aem.page/scripts/scripts.js`.
    - Note: EDS preview hosts are **`.aem.page`**, **not** `.hlx.page`.
 
-## 2. Day-0 — Troubleshooting: content pages 404 but `/` is live (Code Sync content-bus not ingesting)
+## 2. Day-0 — Troubleshooting: content pages 404 but `/` is live (DA content not in the da.live workspace)
 
-**Symptom.** After installing AEM Code Sync, the preview serves `/` (from
-`content/index.html`) and static assets (`/scripts/*.js`) with 200, but the other
+**Symptom.** The preview serves the root page `/` and static files, and the repo
+`content/` files are reachable under a `/content/` prefix (all 200), but the DA
 content paths 404:
 
 ```
 /providers            -> 404  x-error: failed to load /providers.md from content-bus: 404
-/config/wiring.json   -> 404  x-error: failed to load /config/wiring.json: 404
-/data/providers.json  -> 404  x-error: failed to load /data/providers.json: 404
+/config/wiring.json   -> 404
+/data/providers.json  -> 404
 ```
 
-This is **not** normal sync lag — it persists well past the usual few-minute
-initial sync.
+In the da.live workspace, only the auto-seeded default `index` document exists.
 
-**Diagnose (rule out the repo before escalating to Adobe):**
+**Root cause (NOT an Adobe content-bus / Code Sync resync issue).** AEM Code Sync
+syncs **code only** (blocks/scripts/styles + repo static files) to the code/static
+bus — it does **not** import DA content. DA content (documents + sheets) must
+**exist in the da.live workspace and be previewed**. The repo `content/` files land
+on the static bus (served at `/content/…`), not the DA content bus (bare paths).
+So pushing git commits, re-saving the Code Sync app, or an Adobe-side "resync"
+will NOT bring the DA content paths up — they were never DA content to begin
+with. (Earlier notes suggesting a Code Sync/content-bus resync were incorrect.)
 
-1. `git fetch origin && git ls-tree -r origin/main --name-only` — confirm every
-   content path (`content/*.html`, `content/config/*.json`, `content/data/*.json`,
-   `scripts/*`) is on `origin/main`. If any are missing, it's a push problem —
-   re-push.
-2. Check `.hlxignore`, `.gitignore`, and any `fstab.yaml`/`helix-*.yml` — confirm
-   none exclude `content/`, `config/`, or `data/`. (A bare `.*` in `.hlxignore` is
-   correct.)
-3. If the repo is correct, nudge a resync with a commit that makes the content
-   files "changed." Use a **full touch** — touch every content path (an HTML
-   comment in each `.html` + a trailing newline in each `.json`, keeping JSON
-   valid), then commit + push. A single-file nudge can be skipped by a
-   diff-based resync.
-4. Poll `/providers` (and the JSON paths) for up to ~10 min after the push.
+**Fix (programmatic, verified).** With **one IMS user access token** for an Adobe
+ID that's a member of the org (a Bearer JWT, or the `x-auth-token` cookie; no
+client secret / technical account needed):
 
-**If nudges don't resolve it (content-bus stuck at the service level):** it's an
-Adobe-side Code Sync content-bus issue — the service ingested `index` but never
-the rest, and git pushes alone won't complete it. Unblock, in order of likelihood:
+1. Upload each item to the DA source bus: `POST
+   https://admin.da.live/source/<org>/<site>/<path>` as multipart (field `data`;
+   content-type `text/html` for documents, `application/json` for sheets /
+   multi-sheets) — e.g. `providers.html`, `config/wiring.json`,
+   `data/providers.json`, `data/appointment.json`.
+2. Trigger preview: `POST https://admin.hlx.page/preview/<org>/<site>/<branch>/*`
+   with body `{"paths":["/providers","/config/wiring.json","/data/providers.json","/data/appointment.json"],"forceAsync":true,"forceUpdate":true}` → returns a job; poll until it completes.
+3. Verify the bare paths on `https://main--<site>--<org>.aem.page` (each → 200).
 
-1. Check the **Code Sync sync status** for the site/repo for a stuck/failed sync
-   and use its **retry/resync** control.
-2. **Re-save / re-approve the AEM Code Sync app installation** on the repo
-   (GitHub → Settings → Code Sync → Save) to re-register webhooks and force a
-   fresh sync.
-3. **Edge Delivery / AEM admin:** force a content-bus resync/flush for the site.
-
-Once the content-bus resyncs the paths come up and the seeded content serves —
-verify against the live-acceptance checks in this runbook.
+- **Multi-sheet risk:** a multi-sheet (e.g. `config/wiring` with sub-sheets
+  `wires` + `bindings`) must land byte-for-byte; the API/CLI path guarantees this,
+  but the da.live browser path can silently degrade it to a single sheet. Verify
+  with `GET https://admin.da.live/source/<org>/<site>/config/wiring.json`
+  after import.
+- **Fallbacks (in order):** `aem content clone → add → commit → push`
+  (`@adobe/aem-cli`) → `@adobe/aem-import-helper da upload` → da.live browser
+  (New Document at `providers`; New Sheet at `data/providers` +
+  `data/appointment`; New multi-sheet workbook at `config/wiring` with sheets
+  exactly named `wires` + `bindings`; then Preview each).
+- **DA document vs sheet:** a document is an HTML page; structured data is a
+  sheet/multi-sheet (`:version: 3`, `:type: "sheet"` / `"multi-sheet"`). DA paths
+  map 1:1 to EDS URLs (`data/providers` → `/data/providers.json`).
 
 ## 3. Day-0 — Sidekick plugin registration
 
