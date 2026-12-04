@@ -22,7 +22,8 @@ function blockName(blockId) {
  */
 export async function instantiateFromWiring(wiring, deps = {}) {
   const doc = deps.document || (typeof document !== 'undefined' ? document : null);
-  const location = deps.location || { pathname: '/' };
+  const location = deps.location
+    || (typeof window !== 'undefined' ? window.location : { pathname: '/' });
   const loadBlock = deps.loadBlock || ((name) => import(`/blocks/${name}/${name}.js`));
   const main = doc && doc.querySelector('main');
   if (!main) return;

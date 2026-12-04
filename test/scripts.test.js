@@ -131,6 +131,27 @@ test('non-matching page instantiates 0 blocks', async () => {
   assert.equal(decorated.length, 0);
 });
 
+test('browser default: uses window.location when no location dep is injected', async () => {
+  // Regression: with no injected location the function must read the page's
+  // real pathname, not fall back to '/'.
+  globalThis.window = { location: { pathname: '/providers' } };
+  try {
+    const { doc, main } = fakeDom();
+    const decorated = [];
+    await instantiateFromWiring(wiring, {
+      document: doc,
+      loadBlock: recordingLoadBlock(decorated),
+    });
+    assert.equal(main.children.length, 3);
+    assert.deepEqual(
+      decorated.map((d) => d.id),
+      ['search-filter-1', 'records-list-1', 'smart-form-1'],
+    );
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 test('null wiring / missing main instantiate 0 blocks without throwing', async () => {
   const { doc, main } = fakeDom();
   await instantiateFromWiring(null, {
