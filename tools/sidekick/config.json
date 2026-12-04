@@ -1,0 +1,23 @@
+{
+  "project": "SMB Dynamic Site",
+  "plugins": [
+    {
+      "id": "wiring-overlay",
+      "title": "Wire Blocks",
+      "event": "wiring-toggle",
+      "environments": ["dev", "preview", "live"],
+      "pinned": true
+    },
+    {
+      "id": "wiring-studio",
+      "title": "Wiring Studio",
+      "url": "/tools/sidekick/wiring/index.html",
+      "isPalette": true,
+      "passConfig": true,
+      "passReferrer": true,
+      "paletteRect": "top:72px;left:5vw;width:90vw;height:80vh;",
+      "environments": ["edit", "admin", "preview", "dev"],
+      "pinned": true
+    }
+  ]
+}
