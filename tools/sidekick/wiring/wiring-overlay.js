@@ -53,7 +53,26 @@ let ctx = null;
 let statusEl = null;
 let scrollHandler = null;
 let resizeHandler = null;
+let escHandler = null; // Esc-to-close keydown listener (added with the overlay)
 let ro = null; // ResizeObserver
+let paletteBtn = null; // "Palette" toggle in the status bar (null once torn down)
+let palettePanel = null; // lazily-created iframe panel hosting the Wiring Studio
+let paletteFrame = null;
+let hintEl = null; // status-bar hint text (hidden while the palette panel is open)
+
+/**
+ * Announce open/close so in-page listeners (the floating Wire Blocks control
+ * in scripts/wiring-control.js) can stay in sync no matter who toggled the
+ * overlay. Guarded: minimal DOM stubs in tests have no dispatchEvent.
+ */
+function notifyState(open) {
+  if (typeof document === 'undefined' || typeof document.dispatchEvent !== 'function') return;
+  try {
+    document.dispatchEvent(new CustomEvent('wiring-overlay-state', { detail: { open } }));
+  } catch {
+    // CustomEvent unavailable (test stub) — state sync is best-effort here.
+  }
+}
 
 /**
  * Fetch the shared stylesheet and return its text (single source of truth is
@@ -116,8 +135,20 @@ async function commit(json, action) {
 
 function teardown() {
   if (scrollHandler) { window.removeEventListener('scroll', scrollHandler); window.removeEventListener('resize', scrollHandler); scrollHandler = null; }
+  if (escHandler) {
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('keydown', escHandler);
+    }
+    escHandler = null;
+  }
   if (ro) { try { ro.disconnect(); } catch { /* noop */ } ro = null; }
   if (canvas) { canvas.destroy(); canvas = null; }
+  // The embedded Wiring Studio panel (if open) lives inside the overlay's
+  // Shadow DOM, so removing the host closes it with the overlay.
+  palettePanel = null;
+  paletteFrame = null;
+  paletteBtn = null;
+  hintEl = null;
   if (overlayEl && overlayEl.parentNode) overlayEl.parentNode.removeChild(overlayEl);
   overlayEl = null;
   shadow = null;
@@ -126,6 +157,46 @@ function teardown() {
   save = null;
   statusEl = null;
   session = null;
+  notifyState(false);
+}
+
+/**
+ * Toggle the embedded Wiring Studio panel (the same schematic-mode studio the
+ * Sidekick palette opens, at ./index.html) inside the overlay. The panel lives
+ * in the overlay's Shadow DOM, so closing the overlay closes the palette too.
+ */
+function togglePalette() {
+  if (!shadow) return;
+  const showing = Boolean(palettePanel);
+  if (showing) {
+    if (palettePanel.parentNode && typeof palettePanel.parentNode.removeChild === 'function') {
+      palettePanel.parentNode.removeChild(palettePanel);
+    }
+    palettePanel = null;
+    paletteFrame = null;
+  } else {
+    palettePanel = document.createElement('div');
+    palettePanel.className = 'eds-palette-panel';
+    paletteFrame = document.createElement('iframe');
+    paletteFrame.className = 'eds-palette-frame';
+    paletteFrame.title = 'Wiring Studio';
+    // The palette derives org/site from the EDS host and the document path
+    // from `referrer`; same origin, no extra auth needed to view wiring.
+    const ref = (typeof window !== 'undefined' && window.location) ? window.location.href : '';
+    const base = new URL('./index.html', import.meta.url).href;
+    paletteFrame.src = `${base}?referrer=${encodeURIComponent(ref)}`;
+    palettePanel.append(paletteFrame);
+    shadow.append(palettePanel);
+  }
+  if (paletteBtn) {
+    paletteBtn.setAttribute('aria-expanded', String(!showing));
+    paletteBtn.textContent = showing ? 'Palette' : 'Hide palette';
+  }
+  // The palette panel covers the canvas; the hint and the overlay's own
+  // inspector would just overlap it. (`showing` is the pre-toggle state:
+  // false means the panel is now open.)
+  if (hintEl) hintEl.style.display = showing ? '' : 'none';
+  if (overlayEl) overlayEl.classList.toggle('eds-palette-open', !showing);
 }
 
 const PUBLIC_WIRING_URL = '/config/wiring.json';
@@ -191,10 +262,25 @@ export async function init() {
   const hint = document.createElement('span');
   hint.className = 'eds-status-hint';
   hint.textContent = 'Click a block · drag from an output port to connect · click a wire to edit';
-  bar.append(statusEl, hint);
+  hintEl = hint;
+  paletteBtn = document.createElement('button');
+  paletteBtn.type = 'button';
+  paletteBtn.className = 'eds-btn eds-palette-toggle';
+  paletteBtn.textContent = 'Palette';
+  paletteBtn.setAttribute('aria-expanded', 'false');
+  paletteBtn.setAttribute('aria-label', 'Toggle the Wiring Studio palette');
+  paletteBtn.addEventListener('click', togglePalette);
+  bar.append(statusEl, hint, paletteBtn);
   shadow.append(bar);
 
   (document.body || document.documentElement).append(overlayEl);
+  notifyState(true);
+
+  // Esc closes the overlay (and, with it, any open palette panel).
+  escHandler = (e) => { if (e && e.key === 'Escape' && session) teardown(); };
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', escHandler);
+  }
 
   let wiring;
   try {

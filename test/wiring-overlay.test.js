@@ -16,6 +16,9 @@ function fakeEl(tag) {
     style: {},
     children: [],
     parentNode: null,
+    attrs: {},
+    setAttribute(k, v) { el.attrs[k] = String(v); },
+    addEventListener() {},
     append(...nodes) {
       for (const n of nodes) { n.parentNode = el; el.children.push(n); }
     },

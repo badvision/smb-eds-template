@@ -1,5 +1,6 @@
 import './block-bus.js';
 import { pageBindings } from './block-bus.js';
+import { mountWiringControl } from './wiring-control.js';
 
 const WIRING_URL = '/config/wiring.json';
 
@@ -116,7 +117,11 @@ if (typeof document !== 'undefined') {
   listenForWiringToggle();
   if (document.readyState !== 'loading') {
     decorate();
+    mountWiringControl();
   } else {
-    document.addEventListener('DOMContentLoaded', decorate, { once: true });
+    document.addEventListener('DOMContentLoaded', () => {
+      decorate();
+      mountWiringControl();
+    }, { once: true });
   }
 }

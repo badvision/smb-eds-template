@@ -314,6 +314,52 @@
   .eds-status-hint { display: none; }
 }
 
+/* --------------- Overlay: Palette toggle + embedded studio ------------ */
+/* The status bar is click-through (pointer-events: none); the toggle re-enables. */
+.eds-palette-toggle {
+  pointer-events: auto;
+  flex: none;
+  width: auto;
+  margin-top: 0;
+  padding: 4px 12px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  border-radius: 999px;
+  background: transparent;
+  color: #e2e8f0;
+  font-size: 11.5px;
+}
+.eds-palette-toggle:hover { background: rgba(148, 163, 184, 0.18); }
+.eds-palette-toggle[aria-expanded="true"] {
+  background: #0e7490;
+  border-color: rgba(103, 232, 249, 0.5);
+  color: #ecfeff;
+}
+.eds-palette-toggle:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+
+/* Embedded Wiring Studio (index.html in an iframe). Lives in the overlay's
+   Shadow DOM: closing the overlay closes the palette with it. */
+.eds-palette-panel {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  width: min(92vw, 1280px);
+  /* Stop above the floating "Wire Blocks" pill so the overlay stays closable. */
+  height: calc(100vh - 132px);
+  pointer-events: auto;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 12px 40px rgba(2, 6, 23, 0.55);
+}
+.eds-palette-frame { display: block; width: 100%; height: 100%; border: 0; }
+
+/* While the embedded palette is open, the overlay's own inspector peeks out
+   from behind the panel; hide it so the studio reads clean. */
+:host(.eds-palette-open) .eds-inspector { display: none; }
+
 /* ---------------------------- Palette shell -------------------------- */
 body { margin: 0; background: #0b1220; color: #e2e8f0; }
 .eds-palette-head {

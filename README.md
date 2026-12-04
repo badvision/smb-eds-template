@@ -14,6 +14,7 @@ smb-eds-template/
 ├── scripts/
 │   ├── aem.js                      # Standard EDS core loader
 │   ├── scripts.js                  # Boots block-bus.js; listens for sidekick-ready + custom:wiring-toggle
+│   ├── wiring-control.js           # Floating "Wire Blocks" pill: toggles the overlay, syncs #wiring-overlay; data-wiring-hidden disables
 │   └── block-bus.js                # ~3 KB reactive pub/sub, URL query sync, /config/wiring.json loader
 ├── tools/sidekick/wiring/
 │   ├── index.html                  # Palette Studio entry point (works in da.live Edit/Admin + Preview)

@@ -551,3 +551,57 @@ main .section.highlight {
   margin: 0;
   padding: 40px 0;
 }
+/* ---- Floating "Wire Blocks" control (scripts/wiring-control.js) ----
+   Small pill, bottom-right, that toggles the in-page wiring overlay
+   (#wiring-overlay). Disable per page with data-wiring-hidden on <body>. */
+.eds-wiring-control {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483001; /* above the wiring overlay (2147483000) */
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(2, 6, 23, 0.5);
+  transition: background-color 0.15s ease;
+}
+
+.eds-wiring-control::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+}
+
+.eds-wiring-control:hover { background: #1e293b; }
+
+.eds-wiring-control[aria-expanded="true"] {
+  background: #0e7490;
+  border-color: rgba(103, 232, 249, 0.4);
+}
+
+.eds-wiring-control[aria-expanded="true"]::before {
+  background: #67e8f9;
+  box-shadow: 0 0 0 3px rgba(103, 232, 249, 0.3);
+}
+
+.eds-wiring-control:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eds-wiring-control { transition: none; }
+}
