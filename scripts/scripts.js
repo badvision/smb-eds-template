@@ -33,9 +33,14 @@ export async function instantiateFromWiring(wiring, deps = {}) {
     const el = doc.createElement('div');
     el.setAttribute('data-wiring-block-id', row.blockId);
     main.append(el);
-    const mod = await loadBlock(name);
-    if (mod && typeof mod.decorate === 'function') {
-      await mod.decorate(el, row.blockId, row);
+    try {
+      const mod = await loadBlock(name);
+      if (mod && typeof mod.decorate === 'function') {
+        await mod.decorate(el, row.blockId, row);
+      }
+    } catch {
+      // One failing/404 block must not reject the bootstrap (the body is
+      // already revealed); the remaining blocks still instantiate.
     }
   }
 }
@@ -56,12 +61,22 @@ async function instantiateFromMarkup(wiring) {
     const id = `${name}-${count[name]}`;
     if (taken.has(id)) continue;
     block.setAttribute('data-wiring-block-id', id);
-    const mod = await import(`/blocks/${name}/${name}.js`);
-    if (mod && typeof mod.decorate === 'function') await mod.decorate(block, id);
+    try {
+      const mod = await import(`/blocks/${name}/${name}.js`);
+      if (mod && typeof mod.decorate === 'function') await mod.decorate(block, id);
+    } catch {
+      // Same guarantee as the wiring path: one bad block never halts boot.
+    }
   }
 }
 
 async function decorate() {
+  // EDS bootstrap stub: styles.css holds body at `display: none` until the
+  // page reveals itself (`body.appear`). Reveal first, so a 404 on any
+  // load-time fetch (wiring.json, a block module, a data sheet) can never
+  // leave the page blank.
+  document.body.classList.add('appear');
+
   // Single wiring fetch: reused for instantiation and passed to block-bus so
   // start() does not fetch /config/wiring.json a second time.
   let wiring = null;
