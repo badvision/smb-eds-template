@@ -1,18 +1,81 @@
 import './block-bus.js';
+import { pageBindings } from './block-bus.js';
 
-async function decorate() {
-  const blocks = document.querySelectorAll('main [data-block-name]');
+const WIRING_URL = '/config/wiring.json';
+
+/** Block name from a wiring blockId (`search-filter-1` → `search-filter`). */
+function blockName(blockId) {
+  return String(blockId || '').replace(/-\d+$/, '');
+}
+
+/**
+ * Client-side block instantiation from the wiring `bindings` sheet. The EDS
+ * pipeline round-trips authored HTML through Markdown, which strips
+ * `data-block-name` markers, so /config/wiring.json is the source of truth
+ * for which blocks a page has. For each binding row of the current page, in
+ * sheet order (the intended page layout): create a block element inside
+ * <main>, stamp its exact blockId as `data-wiring-block-id` (so the `wires`
+ * sheet keeps matching), import the block module, and decorate it with its
+ * binding row as the per-block config (dataSource, layout, facetColumns, ...).
+ *
+ * Injectable deps for unit tests: `document`, `location`, `loadBlock`.
+ */
+export async function instantiateFromWiring(wiring, deps = {}) {
+  const doc = deps.document || (typeof document !== 'undefined' ? document : null);
+  const location = deps.location || { pathname: '/' };
+  const loadBlock = deps.loadBlock || ((name) => import(`/blocks/${name}/${name}.js`));
+  const main = doc && doc.querySelector('main');
+  if (!main) return;
+  for (const row of pageBindings(wiring, location.pathname)) {
+    const name = blockName(row.blockId);
+    if (!name) continue;
+    const el = doc.createElement('div');
+    el.setAttribute('data-wiring-block-id', row.blockId);
+    main.append(el);
+    const mod = await loadBlock(name);
+    if (mod && typeof mod.decorate === 'function') {
+      await mod.decorate(el, row.blockId, row);
+    }
+  }
+}
+
+/**
+ * Legacy fallback for pages whose authored markup survived the round-trip:
+ * decorate `data-block-name` markers with 1-based doc-order ids, skipping ids
+ * already instantiated from wiring.
+ */
+async function instantiateFromMarkup(wiring) {
+  const main = document.querySelector('main');
+  if (!main) return;
+  const taken = new Set(pageBindings(wiring, location.pathname).map((b) => b.blockId));
   const count = {};
-  for (const block of blocks) {
+  for (const block of main.querySelectorAll('[data-block-name]')) {
     const name = block.dataset.blockName;
     count[name] = (count[name] || 0) + 1;
     const id = `${name}-${count[name]}`;
+    if (taken.has(id)) continue;
     block.setAttribute('data-wiring-block-id', id);
     const mod = await import(`/blocks/${name}/${name}.js`);
-    await mod.decorate(block, id);
+    if (mod && typeof mod.decorate === 'function') await mod.decorate(block, id);
+  }
+}
+
+async function decorate() {
+  // Single wiring fetch: reused for instantiation and passed to block-bus so
+  // start() does not fetch /config/wiring.json a second time.
+  let wiring = null;
+  if (document.querySelector('main')) {
+    try {
+      const res = await fetch(WIRING_URL);
+      if (res && res.ok) wiring = await res.json();
+    } catch {
+      wiring = null;
+    }
   }
 
-  await window.hlx.blockBus.start();
+  await instantiateFromWiring(wiring);
+  await instantiateFromMarkup(wiring);
+  await window.hlx.blockBus.start({ wiring });
 
   const sk = document.querySelector('aem-sidekick');
   if (sk) {
@@ -28,8 +91,10 @@ async function decorate() {
   }
 }
 
-if (document.readyState !== 'loading') {
-  decorate();
-} else {
-  document.addEventListener('DOMContentLoaded', decorate, { once: true });
+if (typeof document !== 'undefined') {
+  if (document.readyState !== 'loading') {
+    decorate();
+  } else {
+    document.addEventListener('DOMContentLoaded', decorate, { once: true });
+  }
 }

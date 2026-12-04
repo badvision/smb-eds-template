@@ -6,6 +6,7 @@ import {
   parseWiring,
   applyTransform,
   syncUrlState,
+  pageBindings,
 } from '../scripts/block-bus.js';
 
 const fixture = {
@@ -81,6 +82,32 @@ test('applyTransform maps fields from value and record', () => {
   );
   assert.equal(out.provider, 'Dr X');
   assert.equal(out.office, 'Downtown');
+});
+
+test('pageBindings returns current-page rows in sheet order with config intact', () => {
+  const rows = pageBindings(fixture, '/providers');
+  assert.deepEqual(rows.map((r) => r.blockId), ['search-filter-1', 'records-list-1']);
+  assert.equal(rows[0].dataSource, '/data/providers.json');
+  assert.equal(rows[0].facetColumns, 'specialty,location,accepting_new');
+  assert.equal(rows[1].layout, 'cards');
+});
+
+test('pageBindings matches wildcard/blank pages, rejects other pages, tolerates no path', () => {
+  const mixed = {
+    wires: { data: [] },
+    bindings: {
+      data: [
+        { page: '/other', blockId: 'other-1' },
+        { page: '*', blockId: 'any-1' },
+        { blockId: 'blank-1' },
+      ],
+    },
+  };
+  assert.deepEqual(pageBindings(mixed, '/providers').map((r) => r.blockId), ['any-1', 'blank-1']);
+  assert.deepEqual(pageBindings(mixed, '/other').map((r) => r.blockId), ['other-1', 'any-1', 'blank-1']);
+  assert.equal(pageBindings(fixture, '/index').length, 0);
+  assert.equal(pageBindings(null, '/providers').length, 0);
+  assert.deepEqual(pageBindings(fixture, '/providers?specialty=Dermatology').map((r) => r.blockId), ['search-filter-1', 'records-list-1']);
 });
 
 test('syncUrlState builds the query string', () => {

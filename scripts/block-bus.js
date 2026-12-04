@@ -1,24 +1,21 @@
 /**
  * block-bus.js — EDS reactive block-wiring runtime.
  *
- * Typed pub/sub between page blocks, driven by the DA-authored multi-sheet
+ * Typed pub/sub between page blocks driven by the DA-authored multi-sheet
  * `/config/wiring.json` (graph-overlay-plan §3d):
- *
  *   wires row:    page, sourceBlock, sourcePort, targetBlock, targetPort,
  *                 transform ("passthrough" | "map:a->b,c->d"), urlSync
- *   bindings row: page, blockId, dataSource, layout, facetColumns
- *                 (Phase B columns are passed through, not interpreted here)
+ *   bindings row: page, blockId + per-block config (dataSource, layout,
+ *                 facetColumns, ...; passed through, not interpreted here)
  *
- * Port contract: every dynamic block module exports
- *   `wiringPorts = { inputs: [...], outputs: [...] }`
- * and stamps `data-wiring-block-id` on its root during `decorate(block)`.
- * Block instance ids are `<block-name>-<n>` where n is the 1-based document
- * order of the block on the page.
+ * Every dynamic block module exports `wiringPorts = { inputs, outputs }`
+ * and stamps `data-wiring-block-id` on its root during `decorate(block)`;
+ * block instance ids are `<block-name>-<n>` (1-based document order).
  *
  * Zero dependencies, no framework, no DOM requirement: `createBlockBus()`
  * accepts injectable `fetch` / `location` / `history` / `hasDynamicBlocks`
- * so the routing logic is unit-testable in Node. In the browser, importing
- * this module publishes the page singleton as `window.hlx.blockBus`.
+ * for Node unit tests. In the browser the page singleton is published as
+ * `window.hlx.blockBus`.
  */
 
 /** Parse a wiring.json payload (Helix multi-sheet, with single-sheet fallback). */
@@ -38,11 +35,10 @@ export function parseWiring(json) {
 }
 
 /**
- * Apply a wire transform. `passthrough` (or empty) returns the value as-is.
- * `map:a->b,c->d` remaps object fields: mapped keys are renamed, unmapped keys
- * are kept, and a key missing at the top level falls back to `value.record`
- * (the selectedItem payload), so `map:title->provider,location->office` works
- * on `{ id, title, record }`.
+ * Wire transform. `passthrough`/empty passes the value through.
+ * `map:a->b,c->d` renames object fields (a key missing at the top level falls
+ * back to `value.record`), so `map:title->provider,location->office` works on
+ * `{ id, title, record }`.
  */
 export function applyTransform(value, transform) {
   const spec = String(transform || '').trim();
@@ -67,8 +63,8 @@ export function applyTransform(value, transform) {
 
 /**
  * Serialize a wire's urlSync keys for an emitted value into a query string.
- * Each key resolves on the value directly or under `value.facets` (arrays join
- * with ","). Empty values delete their param; unmanaged params are preserved.
+ * Keys resolve on the value or under `value.facets` (arrays join with ",");
+ * empty values delete their param, unmanaged params are preserved.
  */
 export function syncUrlState(currentSearch, value, spec) {
   const params = new URLSearchParams(currentSearch || '');
@@ -87,6 +83,16 @@ function pageOf(path) {
   let p = String(path || '/').split(/[?#]/)[0];
   if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
   return p;
+}
+
+/** Is a wire/binding row with page `p` applicable to page path `path`? */
+function rowForPage(p, path) {
+  return !p || p === '*' || pageOf(p) === pageOf(path);
+}
+
+/** Binding rows that apply to a page path, in sheet order (page layout order). */
+export function pageBindings(json, path) {
+  return parseWiring(json).bindings.filter((b) => rowForPage(b.page, path));
 }
 
 /**
@@ -169,10 +175,9 @@ export function createBlockBus(opts = {}) {
   }
 
   /**
-   * Rebuild filter state for state-owner blocks (outputs `filterState` without
-   * inputting it, e.g. search-filter) from the URL query string, then deliver
-   * it to the owner and route it down its wires — so a shared
-   * `?q=...&specialty=...` link restores the filtered view on load.
+   * Rebuild filter state for state-owner blocks (output `filterState`, e.g.
+   * search-filter) from the URL query string and route it down their wires,
+   * so a shared `?q=...&specialty=...` link restores the filtered view on load.
    */
   function hydrateFromUrl() {
     Object.values(blocks).forEach((b) => {
@@ -197,10 +202,8 @@ export function createBlockBus(opts = {}) {
    */
   function applyWiring(json) {
     const parsed = parseWiring(json);
-    const page = pageOf(location.pathname);
-    const onPage = (p) => !p || p === '*' || pageOf(p) === page;
-    wires = parsed.wires.filter((w) => onPage(w.page));
-    bindingRows = parsed.bindings.filter((b) => onPage(b.page));
+    wires = parsed.wires.filter((w) => rowForPage(w.page, location.pathname));
+    bindingRows = pageBindings(json, location.pathname);
     Object.keys(bindingHandlers).forEach((id) => {
       if (blocks[id]) bindingHandlers[id](binding(id));
     });
@@ -208,9 +211,8 @@ export function createBlockBus(opts = {}) {
   }
 
   /**
-   * Boot the bus: fetch /config/wiring.json (same-origin) and apply it.
-   * Pages with zero dynamic blocks fetch nothing extra.
-   * `options.wiring` injects an already-parsed payload (tests, harnesses).
+   * Boot: fetch /config/wiring.json (same-origin) and apply it; pages with
+   * zero dynamic blocks fetch nothing. `options.wiring` injects a payload.
    */
   async function start(options = {}) {
     if (!hasDynamicBlocks()) return;
@@ -242,7 +244,7 @@ export function createBlockBus(opts = {}) {
   };
 }
 
-// Publish the page singleton (browser only; scripts.js awaits blockBus.start()).
+// Publish the page singleton (browser only).
 if (typeof window !== 'undefined') {
   window.hlx = window.hlx || {};
   if (!window.hlx.blockBus) window.hlx.blockBus = createBlockBus();

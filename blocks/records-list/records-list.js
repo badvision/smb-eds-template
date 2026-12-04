@@ -6,16 +6,22 @@ export async function decorate(block, id) {
 
   let all = [];
   let layout = 'cards';
+  let filterState = null;
 
   bus.onBinding(id, async (row) => {
     if (!row) return;
     layout = row.layout || 'cards';
     const sheet = await (await fetch(row.dataSource)).json();
     all = sheet.data || [];
-    render(block, all);
+    // Re-render through the active filter state so a URL-hydrated view
+    // (?q= / ?specialty=...) survives the initial data fetch.
+    render(block, applyFilter(all, filterState));
   });
 
-  bus.on(id, 'filterState', (fs) => render(block, applyFilter(all, fs)));
+  bus.on(id, 'filterState', (fs) => {
+    filterState = fs || null;
+    render(block, applyFilter(all, filterState));
+  });
 
   function applyFilter(rows, fs) {
     if (!fs) return rows;
