@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { instantiateFromWiring } from '../scripts/scripts.js';
+import { instantiateFromWiring, listenForWiringToggle } from '../scripts/scripts.js';
 
 // Mirrors the /providers rows of content/config/wiring.json.
 const wiring = {
@@ -169,4 +169,23 @@ test('null wiring / missing main instantiate 0 blocks without throwing', async (
     loadBlock: recordingLoadBlock(decorated),
   });
   assert.equal(decorated.length, 0);
+});
+
+test('Wire Blocks toggle reaches the overlay on every click, with no aem-sidekick present yet', async () => {
+  // Sidekick prepends <aem-sidekick> to body after this module runs, so the
+  // listener must be on the document (capture: the event is non-bubbling and
+  // dispatched on the element), not on an element looked up at boot.
+  const registered = [];
+  const doc = { addEventListener: (type, fn, capture) => registered.push({ type, fn, capture }) };
+  let opened = 0;
+  listenForWiringToggle(doc, async () => ({ init: async () => { opened += 1; return true; } }));
+
+  assert.equal(registered.length, 1);
+  assert.equal(registered[0].type, 'custom:wiring-toggle');
+  assert.equal(registered[0].capture, true);
+
+  registered[0].fn();
+  registered[0].fn();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(opened, 2);
 });

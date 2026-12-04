@@ -5,7 +5,7 @@
 ## How it works: Day-0 vs Day-1..N
 
 - **Day-0 (once, provider/agency):** this repository is provisioned a single time — pushed to GitHub and connected to the EDS / Experience Workspace site via **AEM Code Sync**. No further code changes are needed.
-- **Day-1..N (100% browser, SMB owner):** everything is authored in the browser via Experience Workspace / `da.live` and AEM Sidekick — pages, DA Sheets (`/data/*.json`), DA Media, and block wiring (`/config/wiring.json`) through the Wiring Studio's in-page overlay (Preview/Live) and palette (Edit/Admin). **Zero Git commits, zero CLI.**
+- **Day-1..N (browser, SMB owner):** author pages, DA Sheets (`/data/*.json`), and DA Media in Experience Workspace / `da.live`. Sidekick's **Wiring Studio** palette (Edit/Admin or Preview) and **Wire Blocks** overlay (Preview/Live) show the previewed wiring without author authentication. Saving wiring requires a separately configured author authentication flow; signing in to Sidekick or DA alone is not enough.
 
 ## File layout
 

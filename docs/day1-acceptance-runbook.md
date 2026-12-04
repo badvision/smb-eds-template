@@ -122,11 +122,8 @@ Sidekick v7), on the fresh Day-0 site. No CLI, no Git, no YAML, no code.
    (or start from the seed `content/data/providers.json` in the template).
 2. **Page:** on the `/providers` page, insert the `search-filter` + `records-list` blocks
    — plus a `smart-form` for the full flow.
-3. **Wiring:** open the Sidekick **Wiring Studio** (palette in `da.live` Edit, or
-   *Wire Blocks* overlay on the `.aem.page` preview) and connect
-   `search-filter -> records-list -> smart-form`; set the form's **notification email** in the inspector.
-4. **Save & Preview:** click **Save & Preview** — wiring is written to `/config/wiring.json`
-   on the DA Source Bus and the preview is invalidated (0 Git commits).
+3. **Open the graph:** in [DA Edit](https://da.live/edit#/badvision/smb-eds-template/providers), click **Wiring Studio**. On the [preview page](https://main--smb-eds-template--badvision.aem.page/providers), click **Wire Blocks**. On both surfaces, check that loading finishes and the graph shows `search-filter → records-list → smart-form` (three blocks, two wires). The preview overlay should align with the page blocks; click **Wire Blocks** again to close it.
+4. **Save and preview (separate check):** only after a supported author authentication flow is configured, make a wiring edit and verify that it persists to `/config/wiring.json` and appears on preview. Sidekick or DA sign-in alone does not enable this check.
 5. **Submit a working pre-filled lead:** pick a record (e.g. click a provider card →
    "Request Appointment"), confirm the form is pre-filled, complete and submit it, and
    verify the inline confirmation (and, if the Edge Relay is deployed, the delivered lead).
@@ -142,21 +139,11 @@ Restated from [plan §5 — Verification & SMB Usability Acceptance Gates](../..
 - [ ] **1. Zero-Git Day-1 (<5 min, 0 commits)** — non-developer completes §5 end-to-end under 5 minutes; `git status` shows 0 repo commits.
 - [ ] **2. Production Leak Immunity** — publish all pages to `.aem.live`: unauthenticated visitors see zero `<eds-wiring-overlay>` UI (no Sidekick → no toggle), and no `blocks/graph/` exists in `/blocks/`; relay routing is server-verified so raw emails can't be abused as an open relay.
 - [ ] **3. Dual-backend (hlx5/hlx6) parity** — Studio read/write/preview round-trips `/config/wiring.json` against both `admin.da.live/source/...` (multipart/form-data, hlx5) and `api.aem.live/.../source/...` (application/json, hlx6), with HTTP 200/202.
-- [ ] **4. Edit/Admin + Preview coverage** — `isPalette` Studio opens and saves inside `da.live` Edit (where `event` plugins are suppressed); `custom:wiring-toggle` opens the overlay anchored to live DOM blocks on `https://<branch>--<site>--<org>.aem.page/`.
+- [ ] **4. Edit/Admin + Preview open coverage** — verify the palette and anchored overlay separately using the `/providers` checks in §5. Opening does not count as a successful save.
 - [ ] **5. Performance** — `scripts/block-bus.js` ≤ 3.5 KB gzipped; pages without dynamic blocks make 0 extra network requests (no `/config/wiring.json` fetch); `/tools/sidekick/wiring/*` is 100% lazy-loaded, preserving Lighthouse scores.
 - [ ] **6. Scope/ceiling honesty** — P6 ≤ 1,000 rows and P3 ≤ 10 GB ceilings hold (Studio warns above them); P4 Portals and P8 Commerce are out of scope and never wired; Edge Relay free tiers documented as non-SLA capacity.
 
 ## 7. Open verification notes
 
-Honest status of what is *not* yet proven on a live site:
-
-- In-browser overlay/palette **rendering** and real **`da.live` Source round-trips**
-  (hlx5/hlx6 write-back + preview triggers) are covered by **logic-level unit tests
-  (40 unit tests)** but have **not yet been verified against a live site**.
-- Sections 1–5 of this runbook **close that gap**: run them on a real Day-0 site and
-  record results against the §6 gates. Any failure there is a real integration bug,
-  not a unit-test artifact.
-- Also still flagged in the plan's open questions (see `sidekick-config.md`): IMS silent
-  token acquisition with third-party cookies blocked (one-time IMS popup fallback) and
-  concurrent-edit freshness on `/config/wiring.json` (Studio `HEAD`s `Last-Modified`
-  before saving and prompts before overwriting).
+- Verify the actual Sidekick buttons in an authoring browser using §5. A working iframe alone does not verify the extension click.
+- After configuring author authentication, verify source write-back and preview on each supported backend. Until then, an attempted save should show an authentication error, not stay on **Saving** indefinitely.

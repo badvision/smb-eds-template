@@ -23,8 +23,8 @@
  *     self-removes it cleanly.
  *
  * The overlay sources blocks from the live DOM (`[data-wiring-block-id]`) and
- * `window.hlx.blockBus.blocks` ({id,name,ports}); wiring comes from the site's
- * current `/config/wiring.json` via the DA Source client.
+ * `window.hlx.blockBus.blocks` ({id,name,ports}). Wiring is read from the public
+ * `/config/wiring.json`; saves go through the DA Source client.
  *
  * org/site/ref are derived from the page's own EDS host name
  * (`{ref}--{site}--{org}.aem.page`), since the overlay runs in-page (there is
@@ -39,14 +39,16 @@ import {
   reloadBlockBus,
   WIRING_PATH,
   WiringConflictError,
+  createWiringSaver,
+  emptyWiringJson,
 } from './wiring-studio.js';
 
-let active = false;
+let session = null; // token of the open overlay; async steps bail out once it changes
 let overlayEl = null;
 let shadow = null;
 let canvas = null;
 let studio = null;
-let baseline = null; // Last-Modified of the wiring doc as loaded
+let save = null; // guarded saver for the open graph (createWiringSaver: source check + HEAD guard)
 let ctx = null;
 let statusEl = null;
 let scrollHandler = null;
@@ -73,41 +75,42 @@ function setStatus(text) {
   if (statusEl) statusEl.textContent = text || '';
 }
 
+/** Publish a saved wiring: preview the document and re-apply it to the live page. */
+async function publish() {
+  setStatus('Previewing…');
+  await studio.preview([WIRING_PATH]);
+  return reloadBlockBus();
+}
+
 /** Persist the canvas's current wiring, preview it, and reload the block bus. */
 async function commit(json, action) {
-  if (!studio) return;
+  if (!save) return;
   try {
     setStatus(`Saving (${action})…`);
-    const saved = await studio.saveWiring(json, { baseLastModified: baseline });
-    baseline = saved.lastModified;
-    setStatus('Previewing…');
-    await studio.preview([WIRING_PATH]);
-    // Re-apply the new wiring live without a full page refresh (plan 2b step 4).
-    const reloaded = reloadBlockBus();
+    await save(structuredClone(json));
+    const reloaded = await publish();
     setStatus(reloaded ? 'Saved & live' : 'Saved (reload page to apply)');
   } catch (err) {
-    if (err instanceof WiringConflictError) {
-      // Open-question #5: someone else edited wiring.json — warn, don't clobber.
-      const proceed = (typeof window !== 'undefined' && window.confirm)
-        ? window.confirm(
-          'Another author updated /config/wiring.json after you opened it.\n'
-          + 'Save anyway and overwrite their changes?',
-        )
-        : true;
-      if (proceed) {
-        try {
-          const saved = await studio.saveWiring(json, { force: true });
-          baseline = saved.lastModified;
-          await studio.preview([WIRING_PATH]);
-          reloadBlockBus();
-          setStatus('Saved (overwrote newer changes)');
-        } catch (e2) { setStatus(`Save failed: ${e2.message}`); }
-      } else {
-        setStatus('Save cancelled (newer changes detected)');
-      }
-    } else {
+    if (!(err instanceof WiringConflictError)) {
       setStatus(`Save failed: ${err.message}`);
+      return;
     }
+    // Open-question #5: someone else edited wiring.json — warn, don't clobber.
+    const proceed = (typeof window !== 'undefined' && window.confirm)
+      ? window.confirm(
+        'Another author updated /config/wiring.json after you opened it.\n'
+        + 'Save anyway and overwrite their changes?',
+      )
+      : true;
+    if (!proceed) {
+      setStatus('Save cancelled (newer changes detected)');
+      return;
+    }
+    try {
+      await save(structuredClone(json), { force: true });
+      const reloaded = await publish();
+      setStatus(reloaded ? 'Saved (overwrote newer changes)' : 'Saved (overwrote newer changes; reload page to apply)');
+    } catch (e2) { setStatus(`Save failed: ${e2.message}`); }
   }
 }
 
@@ -120,26 +123,46 @@ function teardown() {
   shadow = null;
   studio = null;
   ctx = null;
-  baseline = null;
+  save = null;
   statusEl = null;
-  active = false;
+  session = null;
+}
+
+const PUBLIC_WIRING_URL = '/config/wiring.json';
+
+/**
+ * Read the page's wiring from the public same-origin `/config/wiring.json`.
+ * The graph needs no author auth: the document is public and the blocks are
+ * already on the page. Auth is needed only to save (studio.saveWiring).
+ * @returns {Promise<object>} the wiring envelope
+ */
+export async function loadPublicWiring(fetchImpl = globalThis.fetch) {
+  const res = await fetchImpl(PUBLIC_WIRING_URL, { cache: 'no-cache' });
+  if (res.status === 404) return emptyWiringJson();
+  if (!res.ok) throw new Error(`wiring GET failed: ${res.status}`);
+  return res.json();
 }
 
 /**
  * Toggle the wiring overlay. Called by scripts.js on `custom:wiring-toggle`.
- * First call builds + shows; second call self-removes. Safe to call any number
- * of times; all work is guarded so a double-fire cannot stack two overlays.
- * @returns {Promise<boolean>} true if the overlay is now active
+ * The status shell is attached synchronously so every click shows feedback;
+ * the graph then renders from public wiring and live blocks. A second call
+ * while loading or open tears the overlay down. Safe to call repeatedly.
+ * @returns {Promise<boolean>} true if the overlay is now open
  */
 export async function init() {
-  if (active) { teardown(); return false; }
+  if (session) { teardown(); return false; }
   if (typeof document === 'undefined' || !document.body) return false;
+
+  const current = {};
+  session = current;
 
   // Derive org/site/ref + referrer from the current in-page URL.
   const pageUrl = window.location.href;
   ctx = parsePaletteUrl(pageUrl);
   ctx.referrer = pageUrl;
   ctx.docPath = window.location.pathname;
+  studio = createStudio(ctx);
 
   overlayEl = document.createElement('eds-wiring-overlay');
   // Tag contains a hyphen, so attachShadow is allowed without registering a
@@ -150,10 +173,10 @@ export async function init() {
     'position:fixed;inset:0;z-index:2147483000;pointer-events:none;display:block;';
   shadow = overlayEl.attachShadow({ mode: 'open' });
 
-  // Styles first so the canvas renders styled.
+  // Styles fill in when loaded; the status shell below is visible before that.
   const style = document.createElement('style');
-  style.textContent = await loadCss();
   shadow.append(style);
+  loadCss().then((css) => { style.textContent = css; });
 
   // Full-viewport, click-through host; interactive children re-enable pointer.
   const host = document.createElement('div');
@@ -171,25 +194,17 @@ export async function init() {
   bar.append(statusEl, hint);
   shadow.append(bar);
 
-  let backend;
-  try {
-    studio = createStudio(ctx);
-    backend = await studio.detect();
-  } catch (err) {
-    setStatus(`Backend detection failed: ${err.message}`);
-    return false;
-  }
-  ctx.backend = backend;
+  (document.body || document.documentElement).append(overlayEl);
 
   let wiring;
   try {
-    const loaded = await studio.loadWiring();
-    wiring = loaded.json;
-    baseline = loaded.lastModified;
+    wiring = await loadPublicWiring();
   } catch (err) {
-    setStatus(`Could not load wiring: ${err.message}`);
-    return false;
+    if (session === current) setStatus(`Could not load wiring: ${err.message}`);
+    return true;
   }
+  if (session !== current) return false;
+  save = createWiringSaver(studio, structuredClone(wiring));
 
   canvas = createCanvas(host, {
     mode: 'anchored',
@@ -199,7 +214,7 @@ export async function init() {
   });
   canvas.setBlocks(readLiveBlocks());
   canvas.setWiring(wiring);
-  setStatus(`Wiring Mode · ${backend} · ${ctx.docPath}`);
+  setStatus(`Wiring Mode · ${ctx.docPath}`);
 
   // Keep nodes glued to blocks across scroll / resize / layout shifts.
   // rAF-throttled so a burst of scroll events does one DOM read per frame.
@@ -218,9 +233,6 @@ export async function init() {
     ro = new ResizeObserver(remeasure);
     ro.observe(document.documentElement);
   }
-
-  (document.body || document.documentElement).append(overlayEl);
-  active = true;
   return true;
 }
 

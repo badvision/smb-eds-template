@@ -1,21 +1,5 @@
 <!DOCTYPE html>
-<!--
-  Visual Wiring Studio — Sidekick `isPalette` studio (Phase A)
-  ============================================================
-  Loads inside the Sidekick palette (floating iframe) in da.live Edit/Admin,
-  where `event` plugins are suppressed. It renders the SAME node canvas +
-  plain-English inspector as the in-page overlay, but sources blocks from the
-  referrer document's HTML (fetched through the DA Source client, since there
-  is no live page DOM inside the palette) plus the site's current
-  `/config/wiring.json`. Saves through the same hlx5/hlx6 client and triggers
-  an Admin preview.
-
-  The Sidekick appends `?theme=…&owner=…&repo=…&ref=…&referrer=…` (and optional
-  host params) per the v7 `passConfig`/`passReferrer` contract — parsed by
-  `parsePaletteUrl` in wiring-studio.js.
-
-  Zero dependencies, no build step. All logic lives in wiring-studio.js.
--->
+<!-- Sidekick resolves this palette on the site's preview origin. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -27,116 +11,12 @@
 <body>
   <header class="eds-palette-head">
     <span class="eds-badge eds-badge--palette">WIRING MODE</span>
-    <span id="eds-context" class="eds-context">Loading…</span>
-    <span id="eds-status" class="eds-status"></span>
+    <span id="eds-context" class="eds-context">Wiring Studio</span>
+    <span id="eds-status" class="eds-status" role="status">Studio did not start. Reload the palette.</span>
   </header>
 
   <main id="eds-canvas-host" class="eds-canvas-host"></main>
 
-  <script type="module">
-    import {
-      parsePaletteUrl,
-      createStudio,
-      createCanvas,
-      blocksFromHtml,
-      sourceUrl,
-      WIRING_PATH,
-      WiringConflictError,
-    } from './wiring-studio.js';
-
-    const ctx = parsePaletteUrl(window.location.href);
-    // Respect the Sidekick-provided theme (light/dark) for palette parity.
-    const theme = new URL(window.location.href).searchParams.get('theme');
-    if (theme) document.body.dataset.theme = theme;
-
-    const hostEl = document.getElementById('eds-canvas-host');
-    const statusEl = document.getElementById('eds-status');
-    const contextEl = document.getElementById('eds-context');
-    const setStatus = (t) => { statusEl.textContent = t || ''; };
-
-    let studio, canvas, baseline = null;
-
-    async function fetchReferrerHtml() {
-      const rel = (ctx.docPath || '/').replace(/^\/+/, '') || 'index.html';
-      const candidates = [rel, rel + '.html'];
-      const token = await studio.getToken().catch(() => null);
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      for (const p of candidates) {
-        const url = sourceUrl(ctx.backend, ctx.org, ctx.site, p);
-        const res = await fetch(url, { headers });
-        if (res.ok) return res.text();
-        if (res.status !== 404) break; // non-404 → stop probing
-      }
-      return null;
-    }
-
-    async function commit(json, action) {
-      if (!studio) return;
-      try {
-        setStatus(`Saving (${action})…`);
-        const saved = await studio.saveWiring(json, { baseLastModified: baseline });
-        baseline = saved.lastModified;
-        setStatus('Previewing…');
-        await studio.preview([WIRING_PATH]);
-        setStatus('Saved & previewed');
-      } catch (err) {
-        if (err instanceof WiringConflictError) {
-          const proceed = window.confirm
-            ? window.confirm('Another author updated /config/wiring.json after you opened it.\nSave anyway and overwrite their changes?')
-            : true;
-          if (proceed) {
-            try {
-              const saved = await studio.saveWiring(json, { force: true });
-              baseline = saved.lastModified;
-              await studio.preview([WIRING_PATH]);
-              setStatus('Saved (overwrote newer changes)');
-            } catch (e2) { setStatus(`Save failed: ${e2.message}`); }
-          } else {
-            setStatus('Save cancelled (newer changes detected)');
-          }
-        } else {
-          setStatus(`Save failed: ${err.message}`);
-        }
-      }
-    }
-
-    (async function main() {
-      if (!ctx.org || !ctx.site) {
-        setStatus('Missing org/site — open this studio from the Sidekick palette.');
-        return;
-      }
-      try {
-        studio = createStudio(ctx);
-        ctx.backend = await studio.detect();
-        contextEl.textContent = `${ctx.org}/${ctx.site} · ${ctx.ref} · ${ctx.docPath} · ${ctx.backend}`;
-        setStatus('Loading…');
-
-        const loaded = await studio.loadWiring();
-        const wiring = loaded.json;
-        baseline = loaded.lastModified;
-
-        // Palette has no live DOM: read blocks from the referrer document source.
-        let blocks = [];
-        const html = await fetchReferrerHtml().catch(() => null);
-        if (html) {
-          blocks = blocksFromHtml(html);
-        }
-
-        canvas = createCanvas(hostEl, {
-          mode: 'schematic',
-          pagePath: () => ctx.docPath,
-          onChange: (json, action) => { commit(json, action); },
-          status: setStatus,
-        });
-        canvas.setBlocks(blocks);
-        canvas.setWiring(wiring);
-        setStatus(blocks.length
-          ? `Ready · ${blocks.length} block${blocks.length === 1 ? '' : 's'} · ${ctx.docPath}`
-          : 'No blocks found in this document yet.');
-      } catch (err) {
-        setStatus(`Error: ${err.message}`);
-      }
-    })();
-  </script>
+  <script type="module" src="./wiring-palette.js"></script>
 </body>
 </html>

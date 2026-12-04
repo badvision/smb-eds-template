@@ -92,22 +92,28 @@ async function decorate() {
   await instantiateFromWiring(wiring);
   await instantiateFromMarkup(wiring);
   await window.hlx.blockBus.start({ wiring });
+}
 
-  const sk = document.querySelector('aem-sidekick');
-  if (sk) {
-    let wired = false;
-    const onToggle = async () => {
-      if (wired) return;
-      wired = true;
-      const overlay = await import('/tools/sidekick/wiring/wiring-overlay.js');
-      await overlay.init();
-    };
-    sk.addEventListener('custom:wiring-toggle', onToggle);
-    sk.addEventListener('sidekick-ready', () => {}, { once: true });
-  }
+/**
+ * Sidekick "Wire Blocks" button → lazy-load and toggle the wiring overlay.
+ * Sidekick dispatches `custom:<event>` on its own `<aem-sidekick>` element as
+ * a non-bubbling event, and the extension prepends that element to <body>
+ * asynchronously, after this module has run. A capture listener on `document`
+ * receives every toggle regardless of when the element appears or is replaced.
+ */
+export function listenForWiringToggle(
+  doc = document,
+  loadOverlay = () => import('/tools/sidekick/wiring/wiring-overlay.js'),
+) {
+  doc.addEventListener('custom:wiring-toggle', () => {
+    loadOverlay()
+      .then((overlay) => overlay.init())
+      .catch((err) => console.error('Wire Blocks overlay failed to load', err));
+  }, true);
 }
 
 if (typeof document !== 'undefined') {
+  listenForWiringToggle();
   if (document.readyState !== 'loading') {
     decorate();
   } else {

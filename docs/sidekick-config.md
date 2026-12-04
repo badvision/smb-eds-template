@@ -63,10 +63,7 @@ once) configuration from `mining/reports/graph-overlay-plan.md` §2b step 1.
   params: `ref`, `repo` (site), `owner` (org), and optional `host`,
   `previewHost`, `liveHost`, `reviewHost`, `project`
   (`adobe/aem-sidekick` v7 `app.js`, `setupCustomPlugins`).
-- `passReferrer: true` — Sidekick v7 appends `referrer` = `location.href`, the
-  originating document URL (a `da.live` doc URL in Edit/Admin). The studio uses
-  its pathname as the active document path (the `page` column scope) and
-  fetches that document's source HTML for the block list.
+- `passReferrer: true` — Sidekick passes the originating URL. The palette uses the document path after `#/<org>/<site>` in DA Edit, or the pathname in Preview. It builds the graph from the site's previewed `/config/wiring.json` without waiting for author sign-in.
 - `paletteRect` — DOMRect-style size/position of the floating palette.
 - Palettes also receive a `theme` query param (light/dark); the studio reads it
   and sets `data-theme` on `<body>` for Sidekick theme parity.
@@ -85,8 +82,7 @@ context. It accepts **both** shapes:
 
 If neither `owner` nor `repo` is present, the host is parsed from an EDS CDN
 name of the form `{ref}--{site}--{org}.aem.page|.aem.live` (mirroring the
-Sidekick's own `matchProjectHost`). The `referrer`'s pathname becomes `docPath`
-(the active document path used to scope the `page` column of `wires`/`bindings`).
+Sidekick's own `matchProjectHost`). The resolved document path scopes the `page` column of `wires` and `bindings`.
 
 ## Registration (open question #3)
 
@@ -111,32 +107,11 @@ Whichever source wins, the two records must match. When both are present, the
 Configuration Service entry takes precedence (Sidekick merges server config over
 the repo file).
 
-## IMS authentication
+## Opening and saving
 
-The studio obtains the author's `Authorization: Bearer <ims_token>` in-browser
-because Sidekick v7's `declarativeNetRequest` rules attach `x-auth-token` for
-`admin.hlx.page` and `api.aem.live` but **not** `admin.da.live`
-(plan §2b step 3). `getImsToken()` in `wiring-studio.js` tries, in order:
+Both registered Sidekick surfaces read the previewed wiring without author authentication. For the exact `/providers` button checks, see [Day-1 acceptance](day1-acceptance-runbook.md#5-day-1--zero-git-authoring-test-core-acceptance-plan-5-gate-1).
 
-1. **DA App SDK** — `import('https://da.live/nx/utils/sdk.js')` then `await DA_SDK`
-   → `{ context, token }`. da.live-native, no client_id required
-   (pattern: `da-block-collection/tools/demo-app/demo-app.js`).
-2. **imslib redirect flow** — loads
-   `https://auth.services.adobe.com/imslib/imslib.min.js`, inits `AdobeIMS`
-   with a `client_id`, and returns the access token. Set the client id for the
-   site before authors open the studio:
-   ```js
-   // in head.html / scripts (Day-0, once)
-   window.hlx = window.hlx || {};
-   window.hlx.wiringImsClientId = 'YOUR_EDS_IMS_CLIENT_ID';
-   ```
-
-**Third-party-cookie fallback (open question #2):** the palette runs on the
-site's `.aem.page` origin embedded inside `da.live`. If Chrome blocks the
-silent in-iframe IMS refresh, the imslib path triggers a **one-time IMS popup**
-(`AdobeIMS.authenticate()` redirect) so the author signs in once; the token is
-then obtained on the page's own origin. Smoke-test this path with third-party
-cookies blocked before relying on silent acquisition.
+**Saving is separate.** Sidekick or DA sign-in alone does not supply the author token these surfaces need. A Sidekick palette is not a DA app iframe and does not receive DA's app authentication handshake. A supported author authentication flow must be configured for the surface before it can save; the template does not configure one. Without it, a save attempt reports an authentication error.
 
 ## Supported browsers (open question #4)
 
@@ -162,6 +137,4 @@ All replicated from `aem-experience-catalyst/workspace-service/src/services/`:
 
 Both preview calls send `Authorization: Bearer` **and**
 `x-content-source-authorization: Bearer` + `Content-Type: application/json`
-(`aemAdminService.bulkTriggerHeaders`), and expect `202`. Before a save, the
-studio `HEAD`s the document and, if `Last-Modified` is newer than when it was
-loaded, prompts before overwriting (open question #5).
+(`aemAdminService.bulkTriggerHeaders`), and expect `202`. With author authentication configured, Studio compares the previewed wiring you opened against the current DA source and asks before overwriting changes.

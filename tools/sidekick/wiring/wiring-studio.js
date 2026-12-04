@@ -142,9 +142,8 @@ export function parseEdsHost(hostname) {
  *   b) Plan 2b fallback where `config` is a (base64-encoded) sidekick config
  *      JSON object carrying `owner`/`repo`/`ref`.
  *
- * `referrer` is the originating document URL (a `da.live` doc URL in Edit/Admin,
- * a `.aem.page` URL in Preview). `docPath` is that URL's pathname (the active
- * document path used to scope the `page` column of wires/bindings).
+ * `referrer` is the originating document URL. DA puts the document path in
+ * its hash, while Preview puts it in the URL pathname.
  *
  * @param {string|URL} input
  * @returns {{org:?string,site:?string,ref:string,referrer:?string,docPath:?string,
@@ -167,10 +166,6 @@ export function parsePaletteUrl(input) {
   }
 
   const referrer = p.get('referrer') || null;
-  let docPath = null;
-  if (referrer) {
-    try { docPath = new URL(referrer).pathname; } catch { docPath = referrer; }
-  }
 
   // Derive from an EDS host if the params were not passed (e.g. opened directly).
   if (!org || !site) {
@@ -181,6 +176,20 @@ export function parsePaletteUrl(input) {
       site = site || derived.site;
       ref = ref || derived.ref;
     }
+  }
+
+  let docPath = referrer || '/';
+  if (referrer) {
+    try {
+      const { hostname, pathname, hash } = new URL(referrer);
+      const [path] = hash.slice(1).split(/[?#]/, 1);
+      const prefix = `/${org}/${site}`;
+      if (hostname === 'da.live' && (path === prefix || path.startsWith(`${prefix}/`))) {
+        docPath = normalizePath(path.slice(prefix.length)).replace(/\/$/, '') || '/';
+      } else {
+        docPath = pathname;
+      }
+    } catch { /* a relative referrer is already a document path */ }
   }
 
   return {
@@ -358,10 +367,12 @@ export function wiresForPage(wiringJson, pagePath) {
 }
 
 /** Convenience: the binding row for a block id (or null). Pure. */
-export function bindingForBlock(wiringJson, blockId) {
+export function bindingForBlock(wiringJson, blockId, pagePath) {
   const sheet = getSheet(wiringJson, 'bindings');
   const rows = sheet ? sheet.data : [];
-  return rows.find((r) => r.blockId === blockId) || null;
+  if (!pagePath) return rows.find((r) => r.blockId === blockId) || null;
+  return rows.find((r) => r.blockId === blockId && r.page === pagePath)
+    || rows.find((r) => r.blockId === blockId && (!r.page || r.page === '*')) || null;
 }
 
 /* ================================================================== *
@@ -419,7 +430,7 @@ export async function detectBackendAsync(ctx, fetchImpl, getToken) {
  */
 export async function headWiring(ctx, fetchImpl, getToken) {
   const url = sourceUrl(ctx.backend, ctx.org, ctx.site, WIRING_PATH);
-  const res = await fetchImpl(url, { method: 'HEAD', headers: await authHeaders(getToken) });
+  const res = await fetchImpl(url, { method: 'HEAD', cache: 'no-store', headers: await authHeaders(getToken) });
   if (res.status === 404) return { exists: false, lastModified: null };
   if (!res.ok) throw new Error(`wiring HEAD failed: ${res.status}`);
   return { exists: true, lastModified: lastModifiedOf(res) };
@@ -433,7 +444,7 @@ export async function headWiring(ctx, fetchImpl, getToken) {
  */
 export async function readWiring(ctx, fetchImpl, getToken) {
   const url = sourceUrl(ctx.backend, ctx.org, ctx.site, WIRING_PATH);
-  const res = await fetchImpl(url, { headers: await authHeaders(getToken, { Accept: 'application/json' }) });
+  const res = await fetchImpl(url, { cache: 'no-store', headers: await authHeaders(getToken, { Accept: 'application/json' }) });
   if (res.status === 404) return { json: emptyWiringJson(), lastModified: null, exists: false };
   if (!res.ok) throw new Error(`wiring GET failed: ${res.status}`);
   const text = await res.text();
@@ -454,15 +465,15 @@ export async function readWiring(ctx, fetchImpl, getToken) {
  *    (hlx6SourceService.putDocument L254-259).
  *
  * Open-question #5 conflict check: when `baseLastModified` is provided and not
- * `force`, a HEAD is issued first; if the remote `Last-Modified` is newer, a
- * `WiringConflictError` is thrown so the caller can warn before overwriting.
+ * `force`, a HEAD is issued first; a deleted source or newer Last-Modified
+ * raises `WiringConflictError` so the caller can warn before overwriting.
  *
  * @returns {Promise<{lastModified:?number}>} the new baseline Last-Modified
  */
 export async function saveWiring(ctx, json, fetchImpl, getToken, { baseLastModified, force } = {}) {
   if (!force && baseLastModified != null) {
-    const { lastModified } = await headWiring(ctx, fetchImpl, getToken);
-    if (lastModified != null && lastModified > baseLastModified) {
+    const { exists, lastModified } = await headWiring(ctx, fetchImpl, getToken);
+    if (!exists || (lastModified != null && lastModified > baseLastModified)) {
       throw new WiringConflictError(
         '/config/wiring.json changed since you opened it',
         { baseLastModified, remoteLastModified: lastModified },
@@ -523,66 +534,75 @@ export async function triggerPreview(ctx, paths, fetchImpl, getToken) {
   return { ok: true, jobUrl: (data && data.links && data.links.self) || null };
 }
 
-/* ----------------------------- IMS token --------------------------- *
- * Plan 2b step 3: obtain the author's `Authorization: Bearer <ims_token>`
- * in-browser. Sidekick v7's declarativeNetRequest rules attach x-auth-token for
- * admin.hlx.page + api.aem.live but NOT admin.da.live, so the studio fetches its
- * own IMS token.                                                         *
- *                                                                       *
- * Open-question #2 (third-party cookies): the palette runs on the site's *
- * `.aem.page` origin embedded inside da.live. The primary path (DA SDK)  *
- * works when the DA origin is reachable; the imslib redirect flow is the  *
- * documented fallback (one-time IMS popup / same-origin token hand-off)  *
- * when silent in-iframe refresh is blocked.                            */
+/* Sidekick authenticates Admin calls, not DA Source calls. DA SDK auth is
+ * delivered only by a DA app host. A Sidekick palette can instead use an IMS
+ * client provisioned for its own preview origin. */
 
-/**
- * Load the Adobe IMS client library once, exposing `window.AdobeIMS`.
- * @returns {Promise<object>} the global scope (has `.AdobeIMS`)
- */
-function loadImsLib() {
-  return new Promise((resolve, reject) => {
-    const g = globalThis;
-    if (g.AdobeIMS) return resolve(g);
-    const s = document.createElement('script');
-    s.src = IMS_LIB_URL;
-    s.onload = () => resolve(g);
-    s.onerror = () => reject(new Error('failed to load imslib'));
-    (document.head || document.documentElement).appendChild(s);
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
   });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+let imsReady;
+function loadImsLib(clientId, scope) {
+  if (!imsReady) {
+    imsReady = withTimeout(new Promise((resolve, reject) => {
+      if (window.adobeIMS) {
+        resolve(window.adobeIMS);
+        return;
+      }
+      window.adobeid = {
+        client_id: clientId,
+        scope,
+        useLocalStorage: true,
+        autoValidateToken: true,
+        modalMode: true,
+        modalSettings: { allowedOrigin: window.location.origin },
+        onReady: () => resolve(window.adobeIMS),
+        onError: () => reject(new Error('IMS could not start author sign-in')),
+      };
+      const script = document.createElement('script');
+      script.src = IMS_LIB_URL;
+      script.onerror = () => reject(new Error('Could not load IMS for author sign-in'));
+      document.head.append(script);
+    }), 5000, 'IMS did not respond for author sign-in');
+  }
+  return imsReady;
 }
 
 /**
  * Acquire the author's IMS Bearer token in the browser.
  * 1) DA App SDK (`await DA_SDK` → `{ token }`) — da.live-native, no client_id.
- * 2) imslib redirect flow using `ims.clientId` (or `window.hlx.wiringImsClientId`).
+ * 2) Adobe IMS with a client registered for this preview origin.
  * @param {object} ctx
- * @param {{ims?:{clientId?:string}}} [opts]
+ * @param {{ims?:{clientId?:string,scope?:string}}} [opts]
  * @returns {Promise<string>}
  */
 export async function getImsToken(ctx, opts = {}) {
-  try {
-    const mod = await import(DA_SDK_URL);
-    const sdk = (mod && mod.default) || mod;
-    const { token } = await sdk;
-    if (token) return token;
-  } catch { /* SDK unreachable from this origin — fall through to imslib */ }
+  if (typeof window !== 'undefined' && window.parent !== window) {
+    try {
+      const { token } = await withTimeout(
+        import(DA_SDK_URL).then(({ default: sdk }) => sdk),
+        1500,
+        'DA app host did not respond',
+      );
+      if (token) return token;
+    } catch { /* Not running as a DA app, or its host is unavailable. */ }
+  }
 
-  const g = globalThis;
-  const clientId = (opts.ims && opts.ims.clientId) || (g.hlx && g.hlx.wiringImsClientId) || null;
-  const scope = await loadImsLib();
+  const ims = opts.ims || ctx.config?.ims;
+  const clientId = ims?.clientId || globalThis.hlx?.wiringImsClientId;
   if (!clientId) {
-    throw new Error('IMS client_id not configured (set window.hlx.wiringImsClientId or studio opts.ims.clientId)');
+    throw new Error('Author sign-in unavailable in this palette. Use a DA app or configure an IMS client for the preview site.');
   }
-  scope.AdobeIMS.init({ client_id: clientId, scope: 'openid' });
-  scope.AdobeIMS.handleRedirect();
-  const signedIn = await scope.AdobeIMS.isSignedIn();
-  if (!signedIn) {
-    // One-time IMS popup (open-question #2 fallback).
-    scope.AdobeIMS.authenticate();
-    throw new Error('IMS login required — complete sign-in and retry');
-  }
-  const { access_token } = await scope.AdobeIMS.getAccessToken();
-  return access_token;
+  const author = await loadImsLib(clientId, ims?.scope || 'AdobeID,openid,gnav');
+  const accessToken = author.getAccessToken();
+  if (accessToken?.token) return accessToken.token;
+  author.signIn();
+  throw new Error('Author sign-in required — complete sign-in and retry');
 }
 
 /* ================================================================== *
@@ -595,7 +615,7 @@ export async function getImsToken(ctx, opts = {}) {
  * DA Source calls.
  *
  * @param {object} ctx from {@link parsePaletteUrl}
- * @param {{fetch?:Function,ims?:{clientId?:string}}} [opts]
+ * @param {{fetch?:Function,ims?:{clientId?:string,scope?:string}}} [opts]
  */
 export function createStudio(ctx, opts = {}) {
   const fetchImpl = (typeof opts.fetch === 'function') ? opts.fetch : globalThis.fetch;
@@ -622,6 +642,36 @@ export function createStudio(ctx, opts = {}) {
   };
 }
 
+function sameJson(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object'
+    || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length
+    && keys.every((key) => Object.hasOwn(b, key) && sameJson(a[key], b[key]));
+}
+
+/** Guard edits loaded from preview against the current authenticated source. */
+export function createWiringSaver(studio, baseline) {
+  return async (json, { force } = {}) => {
+    await studio.getToken();
+    await studio.detect();
+    let baseLastModified;
+    if (!force) {
+      // The CDN can lag behind DA. Only a source response supplies a revision
+      // suitable for the existing Last-Modified check before the write.
+      const current = await studio.loadWiring();
+      if (!current.exists || !sameJson(baseline, current.json)) {
+        throw new WiringConflictError('/config/wiring.json differs from the wiring you opened');
+      }
+      baseLastModified = current.lastModified;
+    }
+    const saved = await studio.saveWiring(json, { baseLastModified, force });
+    baseline = json;
+    return saved;
+  };
+}
+
 /* ================================================================== *
  * 5. SHARED NODE CANVAS + PLAIN-ENGLISH INSPECTOR (DOM, browser-only) *
  * ================================================================== */
@@ -629,6 +679,8 @@ export function createStudio(ctx, opts = {}) {
 const NODE_W = 190;
 const NODE_H = 64;
 const NODE_GAP = 40;
+const SCHEMATIC_COLUMN_GAP = 128;
+const SCHEMATIC_NODE_H = 96;
 const CANVAS_PAD = 24;
 
 /**
@@ -659,12 +711,7 @@ export function createCanvas(host, opts = {}) {
   let draft = null;    // { sourceBlock, sourcePort, x, y }
   let rafPending = false;
 
-  // Stage size first (used to size the SVG below): anchored mode spans the
-  // viewport; schematic is a scroll area sized to the block grid in setBlocks().
-  const stage = mode === 'anchored'
-    ? { w: (typeof window !== 'undefined' ? window.innerWidth : 1280),
-        h: (typeof window !== 'undefined' ? window.innerHeight : 800) }
-    : { w: 960, h: 640 };
+  const columns = () => Math.max(1, Math.min(3, blocks.length));
 
   const root = document.createElement('div');
   root.className = 'eds-canvas eds-canvas--' + mode;
@@ -673,10 +720,9 @@ export function createCanvas(host, opts = {}) {
   svg.setAttribute('class', 'eds-wires');
   svg.setAttribute('width', '100%');
   svg.setAttribute('height', '100%');
-  svg.setAttribute('viewBox', `0 0 ${stage.w} ${stage.h}`);
-  // 'none' maps the viewBox 1:1 onto the element's pixel box so wire coords
-  // (viewport px in anchored mode) line up with the node CSS positions.
-  svg.setAttribute('preserveAspectRatio', 'none');
+  // Schematic coordinates are CSS pixels; a viewBox would scale just the
+  // SVG with the pane and disconnect the edges from the HTML cards.
+  if (mode === 'anchored') svg.setAttribute('preserveAspectRatio', 'none');
 
   const nodesLayer = document.createElement('div');
   nodesLayer.className = 'eds-nodes';
@@ -684,26 +730,26 @@ export function createCanvas(host, opts = {}) {
   const inspector = document.createElement('div');
   inspector.className = 'eds-inspector';
 
-  const badge = document.createElement('div');
-  badge.className = 'eds-badge';
-  badge.textContent = 'WIRING MODE';
-
-  root.append(svg, nodesLayer, inspector, badge);
+  root.append(svg, nodesLayer, inspector);
   host.append(root);
 
   function nodePos(b, i) {
     if (mode === 'anchored' && b.rect) {
       const r = b.rect;
-      return { left: r.left, top: r.top, width: Math.max(r.width, NODE_W), height: Math.max(r.height, NODE_H) };
+      // Card top-left sits on the block's top-left corner; left is clamped into the viewport.
+      // Top is not clamped, so scrolled-off cards stay at their real position.
+      // Height matches the schematic card so title, ports and binding fit.
+      const vw = typeof window !== 'undefined' ? window.innerWidth : Infinity;
+      const left = Math.min(Math.max(0, r.left), Math.max(0, vw - NODE_W));
+      return { left, top: r.top, width: NODE_W, height: SCHEMATIC_NODE_H };
     }
-    const cols = mode === 'schematic' ? Math.max(1, Math.min(3, blocks.length)) : 1;
-    const row = Math.floor(i / cols);
-    const col = i % cols;
+    const cols = mode === 'schematic' ? columns() : 1;
+    const height = mode === 'schematic' ? SCHEMATIC_NODE_H : NODE_H;
     return {
-      left: CANVAS_PAD + col * (NODE_W + NODE_GAP),
-      top: CANVAS_PAD + row * (NODE_H + NODE_GAP),
+      left: CANVAS_PAD + (i % cols) * (NODE_W + SCHEMATIC_COLUMN_GAP),
+      top: CANVAS_PAD + Math.floor(i / cols) * (height + NODE_GAP),
       width: NODE_W,
-      height: NODE_H,
+      height,
     };
   }
 
@@ -734,13 +780,8 @@ export function createCanvas(host, opts = {}) {
     rafPending = true;
     const doRender = () => {
       rafPending = false;
-      // Keep the SVG coordinate space in sync with the viewport (anchored mode
-      // positions nodes in viewport px); re-fetched each render so resizes stay
-      // aligned. Schematic mode sizes the stage in setBlocks().
       if (mode === 'anchored' && typeof window !== 'undefined') {
-        stage.w = window.innerWidth;
-        stage.h = window.innerHeight;
-        svg.setAttribute('viewBox', `0 0 ${stage.w} ${stage.h}`);
+        svg.setAttribute('viewBox', `0 0 ${window.innerWidth} ${window.innerHeight}`);
       }
       if (mode === 'anchored' && opts.onMeasureBlocks) opts.onMeasureBlocks(blocks);
       drawWires();
@@ -834,7 +875,7 @@ export function createCanvas(host, opts = {}) {
         ports.append(inp);
       }
 
-      const binding = bindingForBlock(wiring, b.id);
+      const binding = bindingForBlock(wiring, b.id, pagePath());
       if (binding && binding.dataSource) {
         const ds = document.createElement('div');
         ds.className = 'eds-node-ds';
@@ -910,7 +951,7 @@ export function createCanvas(host, opts = {}) {
 
     // node → binding inspector
     const b = blocks.find((x) => x.id === selected.id);
-    const binding = bindingForBlock(wiring, b.id);
+    const binding = bindingForBlock(wiring, b.id, pagePath());
     const base = binding || { page: pagePath(), blockId: b.id };
     inspector.append(section(`Block: ${b.name || b.id}`, [
       field('Bound sheet (data source)', 'dataSource', base.dataSource || ''),
@@ -959,9 +1000,15 @@ export function createCanvas(host, opts = {}) {
   function startDrag(e, block, sourcePort) {
     e.preventDefault();
     e.stopPropagation();
-    draft = { sourceBlock: block.id, sourcePort, x: e.clientX, y: e.clientY };
+    draft = { sourceBlock: block.id, sourcePort };
     root.classList.add('eds-dragging');
-    const move = (ev) => { draft.x = ev.clientX; draft.y = ev.clientY; drawWires(); };
+    const move = (ev) => {
+      const rect = mode === 'schematic' ? svg.getBoundingClientRect() : null;
+      draft.x = ev.clientX - (rect?.left || 0);
+      draft.y = ev.clientY - (rect?.top || 0);
+      drawWires();
+    };
+    move(e);
     const up = (ev) => {
       document.removeEventListener('mousemove', move);
       document.removeEventListener('mouseup', up);
@@ -987,13 +1034,12 @@ export function createCanvas(host, opts = {}) {
   }
 
   function addWire(sourceBlock, sourcePort, targetBlock, targetPort) {
-    const rows = currentWires().slice();
+    const page = pagePath();
+    const rows = getSheet(wiring, 'wires')?.data || [];
     const next = upsertRow(rows, (r) =>
-      r.sourceBlock === sourceBlock && r.targetBlock === targetBlock && r.sourcePort === sourcePort,
-      {
-        page: pagePath(), sourceBlock, sourcePort, targetBlock, targetPort,
-        transform: 'passthrough', urlSync: '',
-      });
+      r.page === page && r.sourceBlock === sourceBlock
+        && r.targetBlock === targetBlock && r.sourcePort === sourcePort,
+    { page, sourceBlock, sourcePort, targetBlock, targetPort, transform: 'passthrough', urlSync: '' });
     wiring = setSheet(wiring, 'wires', next);
     selected = null;
     render();
@@ -1003,27 +1049,27 @@ export function createCanvas(host, opts = {}) {
   function editField(key, value) {
     if (!selected) return;
     if (selected.type === 'wire') {
-      const rows = currentWires().slice();
-      const w = rows[selected.index];
-      if (!w) return;
-      rows[selected.index] = { ...w, [key]: value };
-      wiring = setSheet(wiring, 'wires', rows);
+      const wire = currentWires()[selected.index];
+      if (!wire) return;
+      const rows = getSheet(wiring, 'wires').data;
+      wiring = setSheet(wiring, 'wires', rows.map((r) => (r === wire ? { ...r, [key]: value } : r)));
     } else {
-      const rows = (getSheet(wiring, 'bindings') ? getSheet(wiring, 'bindings').data : []).slice();
-      const i = rows.findIndex((r) => r.blockId === selected.id);
-      const rowVals = { [key]: value, blockId: selected.id, page: pagePath() };
-      if (i >= 0) rows[i] = { ...rows[i], ...rowVals };
-      else rows.push(rowVals);
-      wiring = setSheet(wiring, 'bindings', rows);
+      const rows = getSheet(wiring, 'bindings')?.data || [];
+      const binding = bindingForBlock(wiring, selected.id, pagePath());
+      const next = binding
+        ? rows.map((r) => (r === binding ? { ...r, [key]: value } : r))
+        : [...rows, { [key]: value, blockId: selected.id, page: pagePath() }];
+      wiring = setSheet(wiring, 'bindings', next);
     }
     render();
     opts.onChange && opts.onChange(wiring, `edit:${key}`);
   }
 
   function onDeleteWire(index) {
-    const rows = currentWires().slice();
-    rows.splice(index, 1);
-    wiring = setSheet(wiring, 'wires', rows);
+    const wire = currentWires()[index];
+    if (!wire) return;
+    const rows = getSheet(wiring, 'wires').data;
+    wiring = setSheet(wiring, 'wires', removeRow(rows, (r) => r === wire));
     selected = null;
     render();
     opts.onChange && opts.onChange(wiring, 'deleteWire');
@@ -1034,11 +1080,10 @@ export function createCanvas(host, opts = {}) {
   function setBlocks(next) {
     blocks = next || [];
     if (mode === 'schematic') {
-      const cols = Math.max(1, Math.min(3, blocks.length));
+      const cols = columns();
       const rows = Math.max(1, Math.ceil(blocks.length / cols));
-      stage.w = Math.max(640, CANVAS_PAD * 2 + cols * (NODE_W + NODE_GAP));
-      stage.h = Math.max(360, CANVAS_PAD * 2 + rows * (NODE_H + NODE_GAP));
-      svg.setAttribute('viewBox', `0 0 ${stage.w} ${stage.h}`);
+      root.style.minWidth = `${CANVAS_PAD * 2 + cols * NODE_W + (cols - 1) * SCHEMATIC_COLUMN_GAP}px`;
+      root.style.minHeight = `max(100%, ${CANVAS_PAD * 2 + rows * SCHEMATIC_NODE_H + (rows - 1) * NODE_GAP}px)`;
     }
     render();
   }
@@ -1084,8 +1129,7 @@ export function readLiveBlocks() {
     const name = (busBlock && busBlock.name) || id;
     const ports = (busBlock && busBlock.ports)
       || { inputs: [], outputs: [] };
-    const rect = el.getBoundingClientRect();
-    list.push({ id, name, ports, rect: { ...rect } });
+    list.push({ id, name, ports, rect: el.getBoundingClientRect() });
   });
   return list;
 }
