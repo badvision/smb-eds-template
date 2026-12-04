@@ -278,3 +278,58 @@ test('non-2xx relay response surfaces an inline error', async () => {
   assert.match(status.textContent, /went wrong/i);
   assert.equal(bus.lastValue('smart-form-1', 'submitted').status, 'error');
 });
+
+/* ------------------- config-driven fields (binding.fields) ------------------- */
+
+const CONFIG_FIELDS = [
+  { name: 'full_name', label: 'Your name', type: 'text', required: true, placeholder: 'Jane Doe' },
+  { name: 'email', label: 'Email', type: 'email', required: 'yes' },
+  { name: 'plan', label: 'Plan', type: 'select', required: false, options: ['Basic', 'Pro'] },
+  { name: 'notes', label: 'Notes', type: 'textarea', required: false },
+  { name: 'consent', label: 'I agree', type: 'checkbox', required: false },
+];
+
+test('binding `fields` config drives rendering and skips the data source fetch', async () => {
+  const { form, fetchCalls } = await boot({ ...BASE_BINDING, fields: CONFIG_FIELDS });
+  assert.ok(form);
+  assert.ok(!fetchCalls.some((c) => String(c.url).startsWith('/data/')),
+    'dataSource must not be fetched when fields are configured');
+
+  const name = form.querySelector('[name="full_name"]');
+  assert.equal(name.tagName, 'INPUT');
+  assert.equal(name.type, 'text');
+  assert.equal(name.required, true); // boolean required honored
+  assert.equal(name.placeholder, 'Jane Doe');
+  assert.equal(name.parent.children[0].textContent, 'Your name'); // label from config
+
+  assert.equal(form.querySelector('[name="email"]').required, true); // legacy 'yes' also honored
+
+  const select = form.querySelector('[name="plan"]');
+  assert.equal(select.tagName, 'SELECT');
+  assert.equal(select.children.length, 3); // placeholder + 2 array options
+  assert.equal(select.children[1].textContent, 'Basic');
+  assert.equal(select.children[2].textContent, 'Pro');
+
+  assert.equal(form.querySelector('[name="notes"]').tagName, 'TEXTAREA');
+  assert.equal(form.querySelector('[name="consent"]').type, 'checkbox');
+  assert.ok(form.querySelector('button[type="submit"]'));
+});
+
+test('a config `submit` entry sets the submit-button label', async () => {
+  const { form } = await boot({
+    ...BASE_BINDING,
+    fields: [
+      { name: 'full_name', label: 'Your name', type: 'text', required: true },
+      { name: 'submit', label: 'Request appointment', type: 'submit' },
+    ],
+  });
+  assert.equal(form.querySelector('button[type="submit"]').textContent, 'Request appointment');
+});
+
+test('an empty or absent `fields` config falls back to the data source', async () => {
+  const { form: fromEmpty } = await boot({ ...BASE_BINDING, fields: [] }, FIELDS);
+  assert.ok(fromEmpty.querySelector('[name="name"]'), 'empty fields array → data source');
+  const { form: fromSheet, fetchCalls } = await boot(BASE_BINDING, FIELDS);
+  assert.ok(fetchCalls.some((c) => String(c.url) === '/data/inquiry.json'));
+  assert.ok(fromSheet.querySelector('[name="provider"]'));
+});

@@ -233,7 +233,7 @@ test('wiresForPage scopes by page and bindingForBlock finds a row', () => {
     wires: {
       total: 2, offset: 0, limit: 2,
       data: [
-        { page: '/a', sourceBlock: 'a#1', targetBlock: 'b#1', sourcePort: 'o', targetPort: 'i' },
+        { page: '/a', sourceBlock: 'a#1', targetBlock: 'b#1', sourcePort: 'o', targetBlock: 'b#1', targetPort: 'i' },
         { page: '/b', sourceBlock: 'c#1', targetBlock: 'd#1', sourcePort: 'o', targetPort: 'i' },
       ],
     },
@@ -243,4 +243,28 @@ test('wiresForPage scopes by page and bindingForBlock finds a row', () => {
   assert.equal(wiresForPage(j, '/a')[0].sourceBlock, 'a#1');
   assert.equal(bindingForBlock(j, 'b#1').dataSource, '/data/b.json');
   assert.equal(bindingForBlock(j, 'nope#0'), null);
+});
+
+test('the smart-form `fields` config column round-trips through the sheet helpers', () => {
+  const j = {
+    ':names': ['wires', 'bindings'],
+    wires: { total: 0, offset: 0, limit: 0, data: [] },
+    bindings: {
+      total: 1, offset: 0, limit: 1,
+      data: [{
+        page: '/providers',
+        blockId: 'smart-form-1',
+        dataSource: '/data/appointment.json',
+        fields: [{ name: 'full_name', label: 'Your name', type: 'text', required: true }],
+      }],
+    },
+  };
+  const row = bindingForBlock(j, 'smart-form-1', '/providers');
+  assert.equal(row.fields[0].name, 'full_name');
+
+  const nextFields = [{ name: 'full_name', label: 'Full name', type: 'text', required: false }];
+  const updated = setSheet(j, 'bindings', upsertRow(j.bindings.data, (r) => r.blockId === 'smart-form-1', { fields: nextFields }));
+  const saved = bindingForBlock(updated, 'smart-form-1', '/providers');
+  assert.deepEqual(saved.fields, nextFields);
+  assert.equal(saved.dataSource, '/data/appointment.json'); // unknown columns preserved
 });

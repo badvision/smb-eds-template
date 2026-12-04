@@ -86,6 +86,9 @@ export const BINDING_COLUMNS = [
   'page', 'blockId', 'dataSource', 'layout', 'facetColumns',
   // Phase B form fields — read + round-trip now, rendered in the Phase B group.
   'notifyEmail', 'spamProtection', 'confirmationMessage', 'webhookUrl',
+  // smart-form field config: array of { name, label, type, required, ... },
+  // edited through the Fields editor (createFieldsEditor) below.
+  'fields',
 ];
 
 /* ================================================================== *
@@ -683,6 +686,152 @@ const SCHEMATIC_COLUMN_GAP = 128;
 const SCHEMATIC_NODE_H = 96;
 const CANVAS_PAD = 24;
 
+/** Field types the smart-form Fields editor offers (a value already on a
+ *  field, e.g. a seeded `submit` row, stays selectable even if not listed). */
+export const FIELD_TYPES = ['text', 'email', 'tel', 'textarea', 'select', 'checkbox'];
+
+/** Is this canvas block a smart-form? (bus/palette name or block id). */
+function isSmartFormBlock(b) {
+  return /^smart-form/.test(String((b && (b.name || b.id)) || ''));
+}
+
+/**
+ * The smart-form "Fields" editor: lists the binding row's `fields` config and
+ * lets the author add / edit / remove fields (label, name, type, required,
+ * plus pipe-separated `options` for selects). Every mutation reports the new
+ * fields array through `onChange(fields)` so hosts persist it through the
+ * SAME wiring save path as every other edit (`createWiringSaver` → save +
+ * preview). Per-field unknown keys are preserved on edit.
+ *
+ * Pure DOM; no side effects until called (safe to import in Node).
+ *
+ * @param {{fields?: ?object[], onChange?: (fields: object[]) => void}} [opts]
+ * @returns {HTMLElement} the editor element
+ */
+export function createFieldsEditor(opts = {}) {
+  let list = Array.isArray(opts.fields) ? opts.fields : [];
+
+  const commit = (next) => {
+    list = next;
+    build();
+    if (typeof opts.onChange === 'function') opts.onChange(next);
+  };
+  const patch = (index, partial) => commit(
+    list.map((fd, i) => (i === index ? { ...fd, ...partial } : fd)),
+  );
+  const removeAt = (index) => {
+    const next = list.slice();
+    next.splice(index, 1);
+    commit(next);
+  };
+  const addField = () => {
+    const n = list.length + 1;
+    commit([...list, { name: `field_${n}`, label: `Field ${n}`, type: 'text', required: false }]);
+  };
+
+  function miniInput(labelText, value, onCommit, { type = 'text' } = {}) {
+    const wrap = document.createElement('label');
+    wrap.className = 'eds-field eds-mf';
+    const cap = document.createElement('span');
+    cap.className = 'eds-field-label';
+    cap.textContent = labelText;
+    const el = document.createElement('input');
+    el.type = type;
+    el.value = value == null ? '' : String(value);
+    el.addEventListener('change', () => onCommit(el));
+    wrap.append(cap, el);
+    return { wrap, el };
+  }
+
+  function miniSelect(labelText, value, types, onCommit) {
+    const wrap = document.createElement('label');
+    wrap.className = 'eds-field eds-mf';
+    const cap = document.createElement('span');
+    cap.className = 'eds-field-label';
+    cap.textContent = labelText;
+    const el = document.createElement('select');
+    // Keep an out-of-list value (e.g. a seeded `submit` row) selectable.
+    (value && !types.includes(value) ? [value, ...types] : types).forEach((t) => {
+      const option = document.createElement('option');
+      option.value = t;
+      option.textContent = t;
+      if (t === value) option.selected = true;
+      el.append(option);
+    });
+    el.addEventListener('change', () => onCommit(el));
+    wrap.append(cap, el);
+    return { wrap, el };
+  }
+
+  function miniCheck(labelText, checked, onCommit) {
+    const wrap = document.createElement('label');
+    wrap.className = 'eds-field eds-mf eds-mf--check';
+    const el = document.createElement('input');
+    el.type = 'checkbox';
+    el.checked = checked === true || checked === 'yes';
+    el.addEventListener('change', () => onCommit(el));
+    const cap = document.createElement('span');
+    cap.className = 'eds-field-label';
+    cap.textContent = labelText;
+    wrap.append(el, cap);
+    return { wrap, el };
+  }
+
+  function build() {
+    rows.textContent = '';
+    if (list.length === 0) {
+      const hint = document.createElement('div');
+      hint.className = 'eds-fields-empty';
+      hint.textContent = 'No fields configured — the block renders its data source fields.';
+      rows.append(hint);
+      return;
+    }
+    list.forEach((fd, index) => {
+      const row = document.createElement('div');
+      row.className = 'eds-field-row';
+      row.setAttribute('data-field-index', String(index));
+
+      const label = miniInput('Label', fd.label || '', (el) => patch(index, { label: el.value }));
+      const name = miniInput('Name', fd.name || '', (el) => patch(index, { name: el.value }));
+      const type = miniSelect('Type', fd.type || 'text', FIELD_TYPES, (el) => patch(index, { type: el.value }));
+      const required = miniCheck('Required', fd.required, (el) => patch(index, { required: el.checked }));
+      row.append(label.wrap, name.wrap, type.wrap, required.wrap);
+
+      if (fd.type === 'select') {
+        const options = Array.isArray(fd.options) ? fd.options.join('|') : (fd.options || '');
+        const opts = miniInput('Options (pipe-separated)', options,
+          (el) => patch(index, { options: el.value }));
+        row.append(opts.wrap);
+      }
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'eds-btn eds-btn--danger eds-field-remove';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => removeAt(index));
+      row.append(remove);
+
+      rows.append(row);
+    });
+  }
+
+  const root = document.createElement('div');
+  root.className = 'eds-fields-editor';
+  const title = document.createElement('div');
+  title.className = 'eds-inspector-title';
+  title.textContent = 'Fields';
+  const rows = document.createElement('div');
+  rows.className = 'eds-fields-list';
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'eds-btn eds-fields-add';
+  add.textContent = 'Add field';
+  add.addEventListener('click', addField);
+  root.append(title, rows, add);
+  build();
+  return root;
+}
+
 /**
  * Create the shared node canvas. Pure DOM; no side effects until `render()`.
  *
@@ -966,6 +1115,18 @@ export function createCanvas(host, opts = {}) {
       field('Confirmation message', 'confirmationMessage', base.confirmationMessage || ''),
       field('Webhook URL', 'webhookUrl', base.webhookUrl || ''),
     ], true));
+
+    // smart-form: configurable field list. Edits mutate the binding row's
+    // `fields` through editField → the same onChange → save/preview path.
+    if (isSmartFormBlock(b)) {
+      const fieldsSection = document.createElement('div');
+      fieldsSection.className = 'eds-inspector-section';
+      fieldsSection.append(createFieldsEditor({
+        fields: binding && Array.isArray(binding.fields) ? binding.fields : [],
+        onChange: (fields) => editField('fields', fields),
+      }));
+      inspector.append(fieldsSection);
+    }
   }
 
   function section(title, children, upcoming) {

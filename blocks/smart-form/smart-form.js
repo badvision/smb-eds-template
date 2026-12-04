@@ -1,16 +1,23 @@
 /**
- * smart-form — DA-sheet-driven inquiry form with block-bus wiring.
+ * smart-form — config-driven inquiry form with block-bus wiring.
  *
- * Field definitions come from the DA Sheet at the binding row's
- * `dataSource` (Helix sheet JSON, `{ data: [...] }`). Field-row schema:
+ * Field definitions come from the binding row's `fields` config when present
+ * (author-configured via the Wiring Studio Fields editor):
  *
- *   name      field name (prefill key + payload key)
- *   label     visible label text
- *   type      'text' | 'email' | 'tel' | 'textarea' | 'select' | 'checkbox'
- *   required  'yes' | 'no'
- *   options   pipe-separated values for `select` ("a|b|c")
+ *   fields: [{ name, label, type, required, placeholder?, options? }]
+ *     name         field name (prefill key + payload key)
+ *     label        visible label text
+ *     type         'text' | 'email' | 'tel' | 'textarea' | 'select' | 'checkbox'
+ *     required     boolean (true = required)
+ *     placeholder  optional input placeholder text
+ *     options      `select` values: string array or pipe-separated "a|b|c"
  *
- * A row with `type: 'submit'` (optional) sets the submit-button label.
+ * When `fields` is absent, the block falls back to the DA Sheet at the binding
+ * row's `dataSource` (Helix sheet JSON, `{ data: [...] }`) with the legacy
+ * row schema: `required` is 'yes'/'no' and `options` is pipe-separated.
+ *
+ * A field with `type: 'submit'` (optional, both sources) sets the
+ * submit-button label.
  *
  * Binding row extras (wiring.json `bindings` sheet):
  *   webhookUrl           POST target (falls back to window.hlx.relayUrl)
@@ -60,7 +67,7 @@ export async function decorate(block, id) {
     form.noValidate = true;
     form.addEventListener('submit', (e) => handleSubmit(e, form));
 
-    for (const fd of await loadFields(row.dataSource)) {
+    for (const fd of await resolveFields(row)) {
       if (!fd || !fd.name) continue;
       if (fd.type === 'submit') {
         const button = document.createElement('button');
@@ -97,6 +104,18 @@ export async function decorate(block, id) {
     block.append(form);
   }
 
+  /**
+   * Field definitions to render: the binding row's `fields` config when it is
+   * a non-empty array (author-configured through the Wiring Studio Fields
+   * editor), else the DA Sheet at `dataSource` (legacy default field set).
+   */
+  async function resolveFields(row) {
+    if (Array.isArray(row.fields) && row.fields.length > 0) {
+      return row.fields.filter((fd) => fd && fd.name);
+    }
+    return loadFields(row.dataSource);
+  }
+
   async function loadFields(dataSource) {
     if (!dataSource) return [];
     try {
@@ -125,9 +144,11 @@ export async function decorate(block, id) {
       placeholder.value = '';
       placeholder.textContent = 'Choose…';
       control.append(placeholder);
-      String(fd.options || '')
-        .split('|')
-        .map((s) => s.trim())
+      const options = Array.isArray(fd.options)
+        ? fd.options
+        : String(fd.options || '').split('|');
+      options
+        .map((opt) => String(opt).trim())
         .filter(Boolean)
         .forEach((opt) => {
           const option = document.createElement('option');
@@ -142,7 +163,9 @@ export async function decorate(block, id) {
 
     control.id = `${id}-${fd.name}`;
     control.name = fd.name;
-    if (fd.required === 'yes') control.required = true;
+    if (fd.placeholder) control.placeholder = String(fd.placeholder);
+    // Config uses booleans; the legacy DA sheet uses 'yes'/'no'.
+    if (fd.required === true || fd.required === 'yes') control.required = true;
 
     wrapper.append(label, control);
     return wrapper;
