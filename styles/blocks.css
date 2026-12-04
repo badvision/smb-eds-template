@@ -1,0 +1,363 @@
+/* =====================================================================
+   Block styles — search-filter, records-list, smart-form.
+
+   Wiring-instantiated blocks are imported as ES modules and never get
+   their per-block CSS loaded, so the styles they need live here (loaded
+   after styles.css via head.html). Selectors target the DOM each block
+   renders; no block markup is modified.
+   ===================================================================== */
+
+/* =====================================================================
+   search-filter — panel with search field + facet chip groups
+   ===================================================================== */
+
+.search-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px 32px;
+  padding: var(--space-l);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-sm);
+}
+
+/* label wraps the "Search" caption + the input */
+.search-filter > label {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.search-filter > label input[type='search'] {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 16px 12px 42px;
+  border-radius: var(--radius-pill);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cline x1='21' y1='21' x2='16.3' y2='16.3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 15px center;
+  background-size: 17px;
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* one fieldset per facet column: legend caption + pill chips */
+.search-filter fieldset {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.search-filter legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin-bottom: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.search-filter .facet-btn {
+  margin: 0 8px 8px 0;
+  padding: 7px 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.search-filter .facet-btn:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-strong);
+}
+
+.search-filter .facet-btn[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #fff;
+  box-shadow: 0 1px 3px rgb(15 118 110 / 35%);
+}
+
+.search-filter .facet-btn[aria-pressed='true']:hover {
+  border-color: var(--color-primary-strong);
+  background: var(--color-primary-strong);
+  color: #fff;
+}
+
+.search-filter .facet-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* =====================================================================
+   records-list — result count + responsive provider card grid
+   ===================================================================== */
+
+.records-list .count {
+  margin: 0 0 var(--space-m);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--color-text-muted);
+}
+
+.records-list .cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 20px;
+}
+
+.records-list .card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 22px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.2s ease, transform 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.records-list .card:hover {
+  transform: translateY(-3px);
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.records-list .card h3 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+}
+
+.records-list .card .meta {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.records-list .card .bio {
+  flex: 1;
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+.records-list .cta {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 9px 22px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.records-list .cta:hover {
+  border-color: var(--color-primary-strong);
+  background: var(--color-primary-strong);
+  box-shadow: 0 2px 6px rgb(15 118 110 / 30%);
+}
+
+.records-list .cta:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.records-list .empty-state {
+  margin: 0;
+  padding: 40px var(--space-l);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-l);
+  background: var(--color-surface);
+  font-size: 0.9375rem;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+/* table layout (records-list with layout=table) */
+.records-list table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-l);
+  font-size: 0.875rem;
+  overflow: hidden;
+}
+
+.records-list th {
+  padding: 12px 16px;
+  border-bottom: 2px solid var(--color-border-strong);
+  background: var(--color-bg);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.records-list td {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.records-list tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.records-list tbody tr:hover {
+  background: var(--color-primary-soft);
+}
+
+.records-list td .cta {
+  margin: 0;
+  padding: 6px 16px;
+  font-size: 13px;
+}
+
+@media (width < 600px) {
+  .records-list table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+/* =====================================================================
+   smart-form — labeled fields in a surface panel
+   ===================================================================== */
+
+.smart-form form {
+  display: grid;
+  gap: 18px;
+  max-width: 680px;
+  padding: 28px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-sm);
+}
+
+.smart-form .field {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.smart-form .field label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+/* required indicator for fields whose control carries [required] */
+.smart-form .field:has([required]) label::after {
+  content: ' *';
+  font-weight: 700;
+  color: var(--color-error);
+}
+
+.smart-form input:not([type='checkbox']):not([type='radio']),
+.smart-form select,
+.smart-form textarea {
+  width: 100%;
+}
+
+.smart-form textarea {
+  min-height: 110px;
+}
+
+/* needs to outrank the generic input rule in styles.css */
+.smart-form .field > .invalid {
+  border-color: var(--color-error);
+}
+
+.smart-form .field > .invalid:focus {
+  border-color: var(--color-error);
+  box-shadow: 0 0 0 3px rgb(185 28 28 / 18%);
+}
+
+.smart-form button[type='submit'] {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 12px 28px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.smart-form button[type='submit']:hover {
+  border-color: var(--color-primary-strong);
+  background: var(--color-primary-strong);
+  box-shadow: 0 2px 6px rgb(15 118 110 / 30%);
+}
+
+.smart-form button[type='submit']:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.smart-form .cf-turnstile {
+  margin: 0;
+}
+
+.smart-form-status {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.smart-form-status:empty {
+  display: none;
+}
+
+.smart-form-status.ok {
+  padding: 10px 14px;
+  border: 1px solid var(--color-success-border);
+  border-radius: var(--radius-m);
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.smart-form-status.error {
+  padding: 10px 14px;
+  border: 1px solid var(--color-error-border);
+  border-radius: var(--radius-m);
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
