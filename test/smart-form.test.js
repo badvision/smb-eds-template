@@ -266,6 +266,38 @@ test('missing delivery target shows a not-configured error', async () => {
   assert.deepEqual(bus.lastValue('smart-form-1', 'submitted'), { status: 'error', message: 'form not configured' });
 });
 
+test('empty webhookUrl falls back to window.hlx.relayUrl with the canonical body', async () => {
+  const ctx = setup(FIELDS, { ...BASE_BINDING, webhookUrl: '' });
+  globalThis.window.hlx.relayUrl = 'https://relay.example.com/fallback';
+  await decorate(ctx.block, 'smart-form-1');
+  await ctx.bus.start({ wiring: ctx.wiring });
+  await flush();
+
+  const form = ctx.block.querySelector('form');
+  fillRequired(form);
+  submit(form);
+  await flush();
+
+  const call = ctx.fetchCalls.find((c) => c.url === 'https://relay.example.com/fallback');
+  assert.ok(call, 'relayUrl fallback was used when webhookUrl is empty');
+  assert.equal(call.opts.method, 'POST');
+  const body = JSON.parse(call.opts.body);
+  // Canonical relay contract: exactly these keys, nothing else.
+  assert.deepEqual(Object.keys(body), ['wiringUrl', 'blockId', 'data', 'turnstileToken', 'email']);
+  assert.equal(body.wiringUrl, 'https://demo.example.com/config/wiring.json');
+  assert.equal(body.blockId, 'smart-form-1');
+  assert.deepEqual(body.data, {
+    name: 'Ada Lovelace',
+    email: 'ada@example.com',
+    provider: 'Dr. Maya Patel',
+  });
+  assert.equal(body.turnstileToken, ''); // widget present but no token solved
+  assert.equal(body.email, 'intake@example.com'); // notifyEmail passthrough
+
+  const status = form.querySelector('.smart-form-status');
+  assert.ok(status.classList.contains('ok'));
+});
+
 test('non-2xx relay response surfaces an inline error', async () => {
   const { form, bus } = await boot(BASE_BINDING, FIELDS, { webhookStatus: 500 });
   fillRequired(form);
