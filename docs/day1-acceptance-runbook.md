@@ -11,6 +11,8 @@ Companion docs (this runbook references them, does not duplicate them):
 - [`../edge-relay/README.md`](../edge-relay/README.md) — Edge Relay Worker: contract, anti-open-relay design, `wrangler` deploy
 - [`../../mining/reports/graph-overlay-plan.md`](../../mining/reports/graph-overlay-plan.md) §4 (Phases) & §5 (Acceptance Gates) — full planning doc
 
+**One-command gates:** once the credential exists, the gated Day-0 steps are a single command each — `bash edge-relay/deploy.sh` (needs `npx wrangler login`; §4) and `node scripts/upload-to-da.mjs --org <org> --site <site>` (needs the `DA_TOKEN` IMS user token; §2 fix path, `--dry-run` supported). Details: `AGENTS.md` §8.
+
 ---
 
 ## 1. Day-0 — Connect a live site (human)

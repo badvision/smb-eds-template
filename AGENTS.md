@@ -234,3 +234,16 @@ All three share `tools/sidekick/wiring/wiring-studio.js`: pure logic (palette-UR
 - **Multi-sheet fragility:** `config/wiring` must be a genuine multi-sheet in DA (sheets `wires` + `bindings`); browser-side da.live editing can degrade it — always verify the source JSON after import.
 - **Author-auth save path unproven:** until an author authentication flow is configured, a wiring save in the Studio/overlay must fail with an auth error (never hang); the save/preview round-trip itself is acceptance-gated (runbook §7).
 - **Performance ceilings (honesty gates):** `block-bus.js` ≤ 3.5 KB gzipped; P6 ≤ 1,000 rows, P3 ≤ 10 GB; Edge Relay free tiers (Workers 100K req/day, D1 100K writes/day, Resend 3K/mo) are **capacity, not SLA**. P4 Portals and P8 Commerce are out of scope.
+
+---
+
+## 8. One-command gates
+
+The credential-gated acceptance items (§7) collapse to **a single command each**, once the credential exists. Both helpers are idempotent and non-destructive, and neither stores secrets in the repo.
+
+| Gate | One command | Credential needed |
+|---|---|---|
+| **Edge Relay deploy** (runbook §4; unblocks gate-2 relay routing) | `bash edge-relay/deploy.sh` | `npx wrangler login` (Cloudflare). The script fails fast with that exact command if you're not authed, guards the one-time `d1 create` database_id step, re-applies `schema.sql` safely (`IF NOT EXISTS`), deploys, and prints the `wrangler secret put` commands for `RESEND_API_KEY` / `RESEND_FROM` / optional `TURNSTILE_SECRET_KEY` |
+| **DA content upload + preview** (runbook §2 fix path; unblocks gate-1 Zero-Git test) | `node scripts/upload-to-da.mjs --org badvision --site smb-eds-template` | `DA_TOKEN` env var or `--token` — an **IMS user access token** for an org member. `--dry-run` prints the planned endpoints/files with **zero writes** |
+
+`scripts/upload-to-da.mjs` reuses the proven write path from `tools/sidekick/wiring/wiring-studio.js` (`sourceUrl` / `previewUrl` / `normalizePath` / backend detection): auto-detects hlx5 vs hlx6, uploads every `content/` file to the DA source bus preserving paths, verifies each write byte-for-byte via GET-back + diff (loud fail on multi-sheet degradation of `config/wiring.json`), triggers the Admin preview for the uploaded paths, and prints a per-file PASS/FAIL summary. Dependency-free (node ≥ 18 global `fetch`).
