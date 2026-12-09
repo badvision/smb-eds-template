@@ -127,7 +127,8 @@ Demo wiring (`content/config/wiring.json`): `search-filter-1 —filterState→ r
 
 A Helix **multi-sheet** (`:version: 3`, `:type: "multi-sheet"`, sheets `wires` + `bindings`). Both sheets carry a `page` column (a page path, `*`, or empty = all pages; matched by `rowForPage` in `block-bus.js`).
 
-- **`bindings` rows** — *what blocks the page has and their config*: `page`, `blockId` (`<name>-<n>`), plus per-block keys passed through untouched (`dataSource`, `layout`, `facetColumns`, `fields`, `webhookUrl`, `notifyEmail`, …). **Sheet order = page layout order.**
+- **`bindings` rows** — *what blocks the page has and their config*: `page`, `blockId` (`<name>-<n>`), plus per-block keys passed through untouched (`dataSource`, `layout`, `facetColumns`, `fields`, `webhookUrl`, `notifyEmail`, …) and the optional positional key `insertAfter`. **Sheet order = page layout order** for the blocks sharing a placement; `insertAfter` positions individual blocks (next bullet).
+- **`insertAfter` (positional placement)** — an optional 0-based index into the **authored** children of `<main>`, captured before any block is inserted. A block with `insertAfter: k` renders immediately AFTER authored child k (before whatever authored node followed it); bindings sharing an index keep sheet order among themselves. Absent, `"end"`, null/empty, or an out-of-range index → append at the end of `<main>` (the default — pages without `insertAfter` rows are untouched). `/providers` uses it to interleave: `search-filter-1` + `records-list-1` after the intro div (index 0), `smart-form-1` after the appointment-copy div (index 1) → intro, filter, cards, appointment copy, form.
 - **`wires` rows** — *how blocks talk*: `page`, `sourceBlock`, `sourcePort`, `targetBlock`, `targetPort`, `transform` (`"passthrough"`/empty, or `"map:a->b,c->d"` to rename object fields — a key missing at top level falls back to `value.record`), `urlSync` (comma-separated query params to mirror into the URL; empty values delete the param, unmanaged params are preserved).
 
 ### Why wiring drives instantiation (the load-bearing finding)
@@ -138,7 +139,7 @@ The EDS **Document Authoring → Markdown → HTML pipeline strips `data-block-n
 
 1. Reveal the page first (`body.appear` — EDS bootstrap stub, so a 404 can never leave a blank page).
 2. Fetch `/config/wiring.json` once (only when `<main>` exists; static pages fetch nothing extra).
-3. For each binding row of the current page, in sheet order: create a `div` inside `<main>`, stamp `data-wiring-block-id = blockId`, `import('/blocks/<name>/<name>.js')`, and `decorate(el, blockId, row)`. One failing block never halts the others.
+3. For each binding row of the current page, in sheet order: create a `div` inside `<main>` — at its `insertAfter` position if the row carries one, else appended after the authored divs — stamp `data-wiring-block-id = blockId`, `import('/blocks/<name>/<name>.js')`, and `decorate(el, blockId, row)`. One failing block never halts the others.
 4. `instantiateFromMarkup` remains as a **legacy fallback** for pages whose `data-block-name` markers survived the round-trip (skips ids already taken by wiring).
 5. `window.hlx.blockBus.start({ wiring })` reuses the same fetch.
 
@@ -190,7 +191,7 @@ All three share `tools/sidekick/wiring/wiring-studio.js`: pure logic (palette-UR
 
 ### New page
 
-1. Author `content/<path>.html` (`<main>` with prose `<div>`s; EDS serves it at `/<path>`). Note: authored divs are *prose*, block placement comes from wiring — wiring blocks **append after** the authored divs (known ordering nit, §7).
+1. Author `content/<path>.html` (`<main>` with prose `<div>`s; EDS serves it at `/<path>`). Note: authored divs are *prose*, block placement comes from wiring — wiring blocks default to appending **after** the authored divs; set `insertAfter` on a bindings row to interleave a block between authored sections (§3).
 2. Add data sheet(s) under `content/data/*.json` (`:version: 3`, `:type: "sheet"`, rows in `data`).
 3. Add `bindings` rows to wiring.json with `"page": "/<path>"` (order = layout order); add `wires` rows for connections.
 4. Multi-sheet caveat: `config/wiring` must land **byte-for-byte**; the da.live browser path can silently degrade a multi-sheet to a single sheet — verify with `GET https://admin.da.live/source/<org>/<site>/config/wiring.json` after import (runbook §2).
@@ -215,7 +216,7 @@ All three share `tools/sidekick/wiring/wiring-studio.js`: pure logic (palette-UR
 
 ## 6. Verify / test
 
-- **Unit tests:** `node --test` from the repo root (or `npm test`) — currently **78/78 passing** across 9 files (`test/block-bus`, `scripts`, `wiring-control`, `smart-form`, `doc-library`, `wiring-fields`, `wiring-overlay`, `wiring-palette`, `wiring-studio`). No build step, no dependencies (`package.json` is `{ "type": "module" }` + the test script only).
+- **Unit tests:** `node --test` from the repo root (or `npm test`) — currently **85/85 passing** across 9 files (`test/block-bus`, `scripts`, `wiring-control`, `smart-form`, `doc-library`, `wiring-fields`, `wiring-overlay`, `wiring-palette`, `wiring-studio`). No build step, no dependencies (`package.json` is `{ "type": "module" }` + the test script only).
 - **Local mirror (no DA needed):** the repo has no committed dev server — run a throwaway static server with **`content/` as web root** and **inject `head.html`'s tags** (aem.js, scripts.js, styles.css, blocks.css) into each page's `<head>`, because `content/*.html` files don't link the runtime themselves (EDS injects `head.html` at build time, not locally). Then browse `/` and `/providers`, and screenshot-verify: search box + facet pills render, typing filters the cards, facet clicks update `?q=…&specialty=…`, clicking a card's **View** prefills the appointment form. (`data-wiring-hidden` on `<body>` lets you screenshot the no-overlay state.)
 - **Live preview:** `https://main--smb-eds-template--badvision.aem.page` — check `/providers`, `/config/wiring.json`, `/data/providers.json` → 200, and `/scripts/scripts.js` → 200 (code-bundle deployed). If content paths 404 while `/` works → runbook §2 (DA content missing, not Code Sync).
 - **After a wiring change in DA:** poll the preview job, then hard-reload the preview page and confirm the graph (Wire Blocks overlay) matches.
@@ -228,7 +229,6 @@ All three share `tools/sidekick/wiring/wiring-studio.js`: pure logic (palette-UR
   1. **Zero-Git Day-1 test** (gate 1) needs a fresh DA workspace + content uploaded via an **IMS user token** — none on this machine.
   2. **Edge Relay deploy** needs **`wrangler login`** + D1 + secrets — not deployed, so `smart-form` submission delivery is untested end-to-end (inline "not configured yet" path works).
   3. **Production leak / gate checks** (gate 2) need actual **publishing to `.aem.live`** to prove zero overlay UI for unauthenticated visitors and no `blocks/graph/` exposure.
-- **Section ordering nit:** wiring-instantiated blocks are appended to the end of `<main>` (`instantiateFromWiring` appends in binding-row order), so they render **after** the page's authored prose divs — you cannot interleave blocks between authored sections.
 - **Facet legends show raw column names** (`search-filter` renders `legend.textContent = column`, e.g. `accepting_new`) — no label mapping yet.
 - **Schema coupling:** `records-list` card/table layouts and its `q` filter assume the providers sheet columns (`name`, `specialty`, `location`, `bio`, `phone`, `accepting_new`); other sheets need block changes or a new block.
 - **Multi-sheet fragility:** `config/wiring` must be a genuine multi-sheet in DA (sheets `wires` + `bindings`); browser-side da.live editing can degrade it — always verify the source JSON after import.

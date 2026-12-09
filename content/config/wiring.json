@@ -35,12 +35,14 @@
       {
         "page": "/providers",
         "blockId": "search-filter-1",
+        "insertAfter": 0,
         "dataSource": "/data/providers.json",
         "facetColumns": "specialty,location,accepting_new"
       },
       {
         "page": "/providers",
         "blockId": "records-list-1",
+        "insertAfter": 0,
         "dataSource": "/data/providers.json",
         "layout": "cards",
         "facetColumns": ""
@@ -48,6 +50,7 @@
       {
         "page": "/providers",
         "blockId": "smart-form-1",
+        "insertAfter": 1,
         "dataSource": "/data/appointment.json",
         "fields": [
           { "name": "provider_name", "label": "Provider", "type": "text", "required": false },

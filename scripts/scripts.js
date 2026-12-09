@@ -18,6 +18,9 @@ function blockName(blockId) {
  * <main>, stamp its exact blockId as `data-wiring-block-id` (so the `wires`
  * sheet keeps matching), import the block module, and decorate it with its
  * binding row as the per-block config (dataSource, layout, facetColumns, ...).
+ * A binding row may carry `insertAfter` (0-based index into <main>'s authored
+ * children) to place the block between authored sections instead of after all
+ * of them; absent/"end"/out-of-range appends at the end (see placeBlock).
  *
  * Injectable deps for unit tests: `document`, `location`, `loadBlock`.
  */
@@ -28,12 +31,18 @@ export async function instantiateFromWiring(wiring, deps = {}) {
   const loadBlock = deps.loadBlock || ((name) => import(`/blocks/${name}/${name}.js`));
   const main = doc && doc.querySelector('main');
   if (!main) return;
+  // Authored children captured BEFORE any block is inserted: `insertAfter`
+  // indices address these, so inserting blocks never shifts an index mid-loop.
+  const authored = Array.from(main.children);
+  // Last placed element per insertAfter index, so bindings sharing an index
+  // keep sheet order among themselves (each lands after the previous one).
+  const anchors = new Map();
   for (const row of pageBindings(wiring, location.pathname)) {
     const name = blockName(row.blockId);
     if (!name) continue;
     const el = doc.createElement('div');
     el.setAttribute('data-wiring-block-id', row.blockId);
-    main.append(el);
+    placeBlock(main, el, row.insertAfter, authored, anchors);
     try {
       const mod = await loadBlock(name);
       if (mod && typeof mod.decorate === 'function') {
@@ -44,6 +53,28 @@ export async function instantiateFromWiring(wiring, deps = {}) {
       // already revealed); the remaining blocks still instantiate.
     }
   }
+}
+
+/**
+ * Place a block element per its binding row's `insertAfter`: immediately
+ * AFTER the authored child at that 0-based index (indices address <main>'s
+ * children captured before any block was inserted), i.e. before whatever
+ * authored node followed it. Bindings sharing an index keep sheet order
+ * (each lands after the previously placed one). Absent, null/empty, "end",
+ * or a non-integer/out-of-range index → append at the end (the default, so
+ * pages without `insertAfter` rows are untouched).
+ */
+function placeBlock(main, el, insertAfter, authored, anchors) {
+  const s = insertAfter == null ? '' : String(insertAfter).trim();
+  const k = s === '' ? NaN : Number(s);
+  const idx = Number.isInteger(k) && k >= 0 && k < authored.length ? k : -1;
+  if (idx < 0) {
+    main.append(el);
+    return;
+  }
+  const anchor = anchors.get(idx) || authored[idx];
+  anchors.set(idx, el);
+  main.insertBefore(el, anchor.nextSibling || null);
 }
 
 /**

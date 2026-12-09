@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 import { instantiateFromWiring, listenForWiringToggle } from '../scripts/scripts.js';
 
@@ -62,21 +63,51 @@ const wiring = {
   },
 };
 
-/** Minimal fake DOM: a <main> that records appended elements. */
-function fakeDom() {
+/**
+ * Minimal fake DOM: a <main> with optional authored children, supporting
+ * `append` and `insertBefore` (elements expose a live `nextSibling`).
+ * `authored` labels become the initial direct children of <main>, in order.
+ */
+function fakeDom(authored = []) {
   const main = {
     children: [],
     append(...els) { main.children.push(...els); },
+    insertBefore(el, ref) {
+      const i = ref ? main.children.indexOf(ref) : -1;
+      if (i < 0) main.children.push(el);
+      else main.children.splice(i, 0, el);
+    },
   };
   const doc = {
     querySelector(sel) { return sel === 'main' ? main : null; },
     createElement(tag) {
       const el = { tag, attrs: Object.create(null) };
       el.setAttribute = (k, v) => { el.attrs[k] = v; };
+      Object.defineProperty(el, 'nextSibling', {
+        get() {
+          const i = main.children.indexOf(el);
+          return i < 0 || i === main.children.length - 1 ? null : main.children[i + 1];
+        },
+      });
       return el;
     },
   };
+  for (const label of authored) {
+    const el = doc.createElement('div');
+    el.attrs['data-authored'] = label;
+    main.append(el);
+  }
   return { doc, main };
+}
+
+/** Current <main> child order: wiring block ids, else authored labels. */
+function order(main) {
+  return main.children.map((el) => el.attrs['data-wiring-block-id'] || el.attrs['data-authored']);
+}
+
+/** Minimal multi-sheet wiring with the given binding rows. */
+function bindingsWiring(rows) {
+  return { bindings: { data: rows } };
 }
 
 function recordingLoadBlock(decorated) {
@@ -169,6 +200,102 @@ test('null wiring / missing main instantiate 0 blocks without throwing', async (
     loadBlock: recordingLoadBlock(decorated),
   });
   assert.equal(decorated.length, 0);
+});
+
+test('default (no insertAfter anywhere): blocks still append after all authored divs', async () => {
+  const { doc, main } = fakeDom(['intro', 'appointment']);
+  await instantiateFromWiring(bindingsWiring([
+    { page: '/p', blockId: 'search-filter-1' },
+    { page: '/p', blockId: 'records-list-1' },
+  ]), {
+    document: doc,
+    location: { pathname: '/p' },
+    loadBlock: recordingLoadBlock([]),
+  });
+  assert.deepEqual(order(main), ['intro', 'appointment', 'search-filter-1', 'records-list-1']);
+});
+
+test('insertAfter k places the block immediately after authored child k', async () => {
+  // Sheet order is deliberately NOT the DOM order here: placement is positional.
+  const { doc, main } = fakeDom(['intro', 'appointment']);
+  await instantiateFromWiring(bindingsWiring([
+    { page: '/p', blockId: 'records-list-1', insertAfter: 1 },
+    { page: '/p', blockId: 'search-filter-1', insertAfter: 0 },
+  ]), {
+    document: doc,
+    location: { pathname: '/p' },
+    loadBlock: recordingLoadBlock([]),
+  });
+  assert.deepEqual(order(main), ['intro', 'search-filter-1', 'appointment', 'records-list-1']);
+});
+
+test('bindings sharing an insertAfter index keep sheet order among themselves', async () => {
+  const { doc, main } = fakeDom(['intro', 'appointment']);
+  await instantiateFromWiring(bindingsWiring([
+    { page: '/p', blockId: 'alpha-1', insertAfter: 0 },
+    { page: '/p', blockId: 'beta-1', insertAfter: 0 },
+    { page: '/p', blockId: 'gamma-1', insertAfter: 0 },
+  ]), {
+    document: doc,
+    location: { pathname: '/p' },
+    loadBlock: recordingLoadBlock([]),
+  });
+  assert.deepEqual(order(main), [
+    'intro', 'alpha-1', 'beta-1', 'gamma-1', 'appointment',
+  ]);
+});
+
+test('absent, "end", null/empty, non-integer, or out-of-range insertAfter append at the end', async () => {
+  const { doc, main } = fakeDom(['intro']);
+  await instantiateFromWiring(bindingsWiring([
+    { page: '/p', blockId: 'absent-1' },
+    { page: '/p', blockId: 'endword-1', insertAfter: 'end' },
+    { page: '/p', blockId: 'null-1', insertAfter: null },
+    { page: '/p', blockId: 'empty-1', insertAfter: '' },
+    { page: '/p', blockId: 'negative-1', insertAfter: -1 },
+    { page: '/p', blockId: 'range-1', insertAfter: 99 },
+    { page: '/p', blockId: 'fraction-1', insertAfter: 0.5 },
+    { page: '/p', blockId: 'word-1', insertAfter: 'middle' },
+  ]), {
+    document: doc,
+    location: { pathname: '/p' },
+    loadBlock: recordingLoadBlock([]),
+  });
+  assert.deepEqual(order(main), [
+    'intro', 'absent-1', 'endword-1', 'null-1', 'empty-1',
+    'negative-1', 'range-1', 'fraction-1', 'word-1',
+  ]);
+});
+
+test('numeric-string insertAfter (sheet-typed cell) resolves like a number', async () => {
+  const { doc, main } = fakeDom(['intro', 'appointment']);
+  await instantiateFromWiring(bindingsWiring([
+    { page: '/p', blockId: 'smart-form-1', insertAfter: '1' },
+  ]), {
+    document: doc,
+    location: { pathname: '/p' },
+    loadBlock: recordingLoadBlock([]),
+  });
+  assert.deepEqual(order(main), ['intro', 'appointment', 'smart-form-1']);
+});
+
+test('real /providers wiring.json places blocks in the intended section order', async () => {
+  // content/providers.html <main> direct children: intro (h1 + copy, index 0)
+  // and the appointment copy (h2 "Request an appointment" + "select a provider
+  // above…", index 1). Desired render order: intro, search-filter,
+  // records-list, appointment copy, smart-form.
+  const providersWiring = JSON.parse(
+    await readFile(new URL('../content/config/wiring.json', import.meta.url)),
+  );
+  const { doc, main } = fakeDom(['intro', 'appointment']);
+  await instantiateFromWiring(providersWiring, {
+    document: doc,
+    location: { pathname: '/providers' },
+    loadBlock: recordingLoadBlock([]),
+  });
+  assert.deepEqual(order(main), [
+    'intro', 'search-filter-1', 'records-list-1', 'appointment', 'smart-form-1',
+  ]);
 });
 
 test('Wire Blocks toggle reaches the overlay on every click, with no aem-sidekick present yet', async () => {
