@@ -16,7 +16,7 @@ compatibility_date = "2026-11-01"
 [[d1_databases]]
 binding = "LEADS_DB"
 database_name = "leads-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "13d8fffc-950c-4a73-90eb-fde91f95382b"
 # Optional: move schema.sql into a migrations/ dir and use this instead of
 # one-off `wrangler d1 execute` calls.
 # migrations_dir = "./migrations"

@@ -37,7 +37,12 @@ function namesFromHost(hostname) {
 function json(status, body) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8" },
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      // Public write endpoint: the smart-form block POSTs here cross-origin
+      // (site origin → workers.dev), so every response carries CORS.
+      "Access-Control-Allow-Origin": "*",
+    },
   });
 }
 
@@ -139,6 +144,18 @@ async function deliverEmail(env, binding, site, data, id) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "OPTIONS") {
+      // CORS preflight for the browser smart-form POST.
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "content-type",
+          "Access-Control-Max-Age": "86400",
+        },
+      });
+    }
     if (request.method !== "POST" || (url.pathname !== "/submit" && url.pathname !== "/")) {
       return jsonError(405, "method not allowed (POST /submit)");
     }
@@ -236,16 +253,24 @@ export default {
       } catch {
         target = null;
       }
-      if (target && (target.protocol === "https:" || target.protocol === "http:")) {
-        const res = await fetch(target.href, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(lead),
-        });
-        if (!res.ok) return jsonError(502, `webhook delivery failed (HTTP ${res.status})`);
-        routed = "d1+webhook";
-      } else {
-        return jsonError(502, "webhook delivery failed (invalid URL)");
+      // A webhookUrl pointing at this relay is the runbook §4 per-form relay
+      // target (the block POSTs here). The lead is already logged above —
+      // re-POSTing it to this Worker would loop (this Worker rejects the lead
+      // body with 400 and would fail the original submission), so a self
+      // binding is treated as logged-only.
+      const selfTarget = target !== null && target.host === url.host;
+      if (!selfTarget) {
+        if (target && (target.protocol === "https:" || target.protocol === "http:")) {
+          const res = await fetch(target.href, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(lead),
+          });
+          if (!res.ok) return jsonError(502, `webhook delivery failed (HTTP ${res.status})`);
+          routed = "d1+webhook";
+        } else {
+          return jsonError(502, "webhook delivery failed (invalid URL)");
+        }
       }
     } else if (env.RESEND_API_KEY && env.RESEND_FROM && binding.notifyEmail) {
       const err = await deliverEmail(env, binding, site, data, id);

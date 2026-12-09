@@ -11,8 +11,10 @@ delivery — safely, as a multi-tenant shared endpoint.
 1. **Resolves the destination server-side** (anti-open-relay, see below).
 2. **Verifies Turnstile** when `TURNSTILE_SECRET_KEY` is set (skipped in dev mode).
 3. **Logs the lead** to D1 (`leads` table, prepared statement).
-4. **Routes delivery**: the block's bound `webhookUrl` first, else a Resend
-   email to the block's bound `notifyEmail`, else the D1 row only.
+4. **Routes delivery**: the block's bound `webhookUrl` first (a `webhookUrl` that
+   points at the relay itself is the runbook §4 per-form relay target — the lead is
+   logged only, never re-POSTed), else a Resend email to the block's bound
+   `notifyEmail`, else the D1 row only.
 
 ## `/submit` request/response contract
 
@@ -51,6 +53,10 @@ This matches exactly what the `smart-form` block sends.
 | `413` | `{ "ok": false, "error": "body too large" }` | Body > 1 MB. |
 | `500` | `{ "ok": false, "error": "failed to log lead: …" }` | D1 insert failure / missing `LEADS_DB` binding. |
 | `502` | `{ "ok": false, "error": "webhook delivery failed …" }` (or `email delivery failed …`) | The bound webhook / Resend call returned non-2xx. |
+
+All responses carry `Access-Control-Allow-Origin: *` and `OPTIONS /submit` answers
+the CORS preflight (204), so the browser `smart-form` block can POST here
+cross-origin (site origin → `workers.dev`).
 
 ## Anti-open-relay design (load-bearing)
 
