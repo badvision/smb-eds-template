@@ -167,11 +167,11 @@ All three share `tools/sidekick/wiring/wiring-studio.js`: pure logic (palette-UR
 
 ### How a wiring edit saves (`createWiringSaver`)
 
-1. Acquire an auth token (DA SDK in da.live, IMS Bearer otherwise) and detect the backend: **hlx5** (`admin.da.live` source bus, multipart `data` field) or **hlx6** (`api.aem.live`, raw JSON).
+1. Acquire an auth token: DA SDK inside a DA app host; on preview/live origins the **DA auth handoff app** (`tools/wiring-auth`, a DA app at `da.live/app/{org}/{site}/tools/wiring-auth/wiring-auth`) is embedded as a panel and posts the author's IMS bearer back via `postMessage`; a configured IMS client is the fallback. Then detect the backend: **hlx5** (`admin.da.live` source bus, multipart `data` field) or **hlx6** (`api.aem.live`, raw JSON).
 2. **Conflict check:** re-read the *authenticated source* `config/wiring.json`, HEAD for Last-Modified, and compare against the baseline the editor opened. A mismatch throws `WiringConflictError` → the UI asks to confirm overwrite (`force`) or cancels.
 3. `saveWiring` writes the full multi-sheet back to the DA **source** bus (this is a DA content write — Code Sync does **not** do this; see §5).
-4. `triggerPreview` POSTs the Admin preview (`hlx5`: `admin.hlx.page/preview/{org}/{site}/{branch}/*`; `hlx6`: `api.aem.live/.../preview/`, body `{paths, forceAsync:true}`), then the overlay calls `window.hlx.blockBus.reload()` so the page rebinds live.
-5. Saving requires a **configured author authentication flow** — Sidekick/DA sign-in alone is not enough (runbook §7: an unauthenticated save must show an auth error, not hang on "Saving").
+4. `triggerPreview` POSTs the Admin preview (`hlx5`: `admin.hlx.page/preview/{org}/{site}/{branch}/*`; `hlx6`: `api.aem.live/.../preview/`, body `{paths, forceAsync:true}`), and the saved payload is applied to the live page immediately via `window.hlx.blockBus.applyWiring()` (the CDN copy can lag the DA source, so a re-fetch would be stale).
+5. Saving requires an authenticated DA session: the handoff panel surfaces the exact sign-in error (blocked panel, closed early, timeout) in the status bar — an unauthenticated save must show an auth error, not hang on "Saving".
 
 ---
 

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<!-- DA app: hands the author's IMS bearer back to the Wiring Studio overlay.
+     Opened (embedded) by tools/sidekick/wiring/wiring-studio.js on a preview
+     origin; the Experience Workspace host supplies the token via the DA SDK. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wiring Studio sign-in</title>
+  <link rel="icon" href="data:,">
+  <script src="./wiring-auth.js" type="module"></script>
+  <style>
+    body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: #1e293b; background: #f8fafc; }
+    main { padding: 20px; }
+    h1 { font-size: 16px; margin: 0 0 8px; }
+    #eds-auth-status { color: #475569; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Wiring Studio sign-in</h1>
+    <p id="eds-auth-status" role="status">Starting…</p>
+  </main>
+</body>
+</html>

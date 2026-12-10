@@ -65,6 +65,12 @@ async function startPalette() {
         return;
       }
       try {
+        // Reflect in the host page's block bus immediately (same-origin
+        // parent); a cross-origin host simply relies on the preview.
+        const bus = window.parent && window.parent.hlx && window.parent.hlx.blockBus;
+        if (bus && typeof bus.applyWiring === 'function') bus.applyWiring(json);
+      } catch { /* cross-origin host */ }
+      try {
         setStatus('Previewing…');
         await studio.preview([WIRING_PATH]);
         setStatus('Saved · preview requested');

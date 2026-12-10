@@ -537,9 +537,12 @@ export async function triggerPreview(ctx, paths, fetchImpl, getToken) {
   return { ok: true, jobUrl: (data && data.links && data.links.self) || null };
 }
 
-/* Sidekick authenticates Admin calls, not DA Source calls. DA SDK auth is
- * delivered only by a DA app host. A Sidekick palette can instead use an IMS
- * client provisioned for its own preview origin. */
+/* Sidekick authenticates Admin calls, not DA Source calls, and the DA App SDK
+ * only delivers auth inside a DA app host. On a preview origin the proven
+ * handoff is the DA app at `tools/wiring-auth`: the Experience Workspace host
+ * supplies the author's bearer there (da.live origin) and the app posts it
+ * back to the embedding page (see wiring-auth.js). An IMS client provisioned
+ * for the preview origin remains a fallback escape hatch. */
 
 function withTimeout(promise, ms, message) {
   let timer;
@@ -550,6 +553,22 @@ function withTimeout(promise, ms, message) {
 }
 
 let imsReady;
+let imsPolicy;
+function imsScript() {
+  // Preview/live pages enforce Trusted Types (`require-trusted-types-for`),
+  // which blocks a plain `script.src = <string>`; a named policy is the
+  // sanctioned escape hatch.
+  const script = document.createElement('script');
+  if (typeof window !== 'undefined' && window.trustedTypes) {
+    if (!imsPolicy) {
+      imsPolicy = window.trustedTypes.createPolicy('edsWiringStudio', { createScriptURL: (u) => u });
+    }
+    script.setAttribute('src|edsWiringStudio', IMS_LIB_URL);
+  } else {
+    script.src = IMS_LIB_URL;
+  }
+  return script;
+}
 function loadImsLib(clientId, scope) {
   if (!imsReady) {
     imsReady = withTimeout(new Promise((resolve, reject) => {
@@ -567,8 +586,7 @@ function loadImsLib(clientId, scope) {
         onReady: () => resolve(window.adobeIMS),
         onError: () => reject(new Error('IMS could not start author sign-in')),
       };
-      const script = document.createElement('script');
-      script.src = IMS_LIB_URL;
+      const script = imsScript();
       script.onerror = () => reject(new Error('Could not load IMS for author sign-in'));
       document.head.append(script);
     }), 5000, 'IMS did not respond for author sign-in');
@@ -576,12 +594,116 @@ function loadImsLib(clientId, scope) {
   return imsReady;
 }
 
+/** The DA app that performs the IMS handoff on da.live (no extension). */
+export const DA_APP_PATH = 'tools/wiring-auth/wiring-auth';
+
+/** Origin the DA app iframe is served from for this site + ref. */
+export function daAuthFrameOrigin(ctx) {
+  return `https://${ctx.ref || 'main'}--${ctx.site}--${ctx.org}.preview.da.live`;
+}
+
+/** Panel URL embedding the DA auth handoff app for this context. */
+export function daAuthPanelUrl(ctx, request, origin) {
+  const url = new URL(`https://da.live/app/${ctx.org}/${ctx.site}/${DA_APP_PATH}`);
+  url.searchParams.set('ref', ctx.ref || 'main');
+  url.searchParams.set('origin', origin);
+  url.searchParams.set('request', request);
+  return url.href;
+}
+
+/**
+ * Mount the small fixed DA sign-in panel hosting the auth app next to `host`
+ * (an element or ShadowRoot). `onUserClose` fires when the author dismisses
+ * the panel; programmatic `destroy()` does not. Browser-only.
+ * @returns {{frame: HTMLElement, destroy: Function}}
+ */
+export function mountDaAuthPanel(host, href, { onUserClose } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'eds-da-auth-panel';
+  const frame = document.createElement('iframe');
+  frame.className = 'eds-da-auth-frame';
+  frame.title = 'DA sign-in';
+  frame.src = href;
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'eds-btn eds-da-auth-close';
+  close.setAttribute('aria-label', 'Close the DA sign-in panel');
+  close.textContent = '×';
+  const destroy = (user) => {
+    if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+    if (user && typeof onUserClose === 'function') onUserClose();
+  };
+  close.addEventListener('click', () => destroy(true));
+  wrap.append(frame, close);
+  host.append(wrap);
+  return { frame, destroy: () => destroy(false) };
+}
+
+/**
+ * Acquire the author's IMS bearer through the DA auth handoff app: embed the
+ * DA app panel and wait for the token the app posts back, tagged with the
+ * request id we generated. Rejects loudly (panel blocked, closed early,
+ * timed out, or the app reported an error) — never a silent no-op.
+ * @param {object} ctx
+ * @param {{mount?:Function,origin?:string,request?:string,timeoutMs?:number,
+ *   addListener?:Function,removeListener?:Function}} [opts]
+ * @returns {Promise<string>}
+ */
+export function requestDaToken(ctx, opts = {}) {
+  const origin = opts.origin || (typeof window !== 'undefined' ? window.location.origin : '');
+  const request = opts.request
+    || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  const timeoutMs = opts.timeoutMs || 180000;
+  const addListener = opts.addListener || ((fn) => window.addEventListener('message', fn));
+  const removeListener = opts.removeListener || ((fn) => window.removeEventListener('message', fn));
+  const mount = opts.mount
+    || ((href, hooks) => mountDaAuthPanel(document.body, href, hooks));
+  const expectedFrame = daAuthFrameOrigin(ctx);
+  return new Promise((resolve, reject) => {
+    let panel = null;
+    let done = false;
+    const cleanup = () => {
+      done = true;
+      clearTimeout(timer);
+      removeListener(onMessage);
+      if (panel) panel.destroy();
+    };
+    const finish = (fn, arg) => { cleanup(); fn(arg); };
+    const onMessage = (e) => {
+      if (done || !e.data || e.data.type !== 'eds-wiring-auth-token') return;
+      if (e.data.request !== request || e.origin !== expectedFrame) return;
+      if (e.data.token) finish(resolve, e.data.token);
+      else finish(reject, new Error(e.data.error || 'DA sign-in did not return a token'));
+    };
+    const timer = setTimeout(() => {
+      finish(reject, new Error('DA sign-in timed out — the author did not complete sign-in'));
+    }, timeoutMs);
+    try {
+      panel = mount(daAuthPanelUrl(ctx, request, origin), {
+        onUserClose: () => { if (!done) finish(reject, new Error('DA sign-in was closed before it returned a token')); },
+      });
+    } catch {
+      panel = null;
+    }
+    if (!panel) {
+      cleanup();
+      const err = new Error('Could not open the DA sign-in panel on this page.');
+      err.blocked = true;
+      reject(err);
+      return;
+    }
+    addListener(onMessage);
+  });
+}
+
 /**
  * Acquire the author's IMS Bearer token in the browser.
  * 1) DA App SDK (`await DA_SDK` → `{ token }`) — da.live-native, no client_id.
- * 2) Adobe IMS with a client registered for this preview origin.
+ * 2) The DA auth handoff app embedded as a panel (da.live host supplies the
+ *    bearer from the author's signed-in DA session).
+ * 3) Adobe IMS with a client registered for this preview origin (fallback).
  * @param {object} ctx
- * @param {{ims?:{clientId?:string,scope?:string}}} [opts]
+ * @param {{ims?:{clientId?:string,scope?:string},mount?:Function}} [opts]
  * @returns {Promise<string>}
  */
 export async function getImsToken(ctx, opts = {}) {
@@ -596,10 +718,20 @@ export async function getImsToken(ctx, opts = {}) {
     } catch { /* Not running as a DA app, or its host is unavailable. */ }
   }
 
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    try {
+      return await requestDaToken(ctx, opts);
+    } catch (err) {
+      // A blocked panel may still have a configured IMS client below; any
+      // other failure (closed, timeout, app error) must stay loud.
+      if (!err.blocked) throw err;
+    }
+  }
+
   const ims = opts.ims || ctx.config?.ims;
   const clientId = ims?.clientId || globalThis.hlx?.wiringImsClientId;
   if (!clientId) {
-    throw new Error('Author sign-in unavailable in this palette. Use a DA app or configure an IMS client for the preview site.');
+    throw new Error('Author sign-in unavailable: the DA sign-in panel could not be opened here, and no IMS client is configured for this preview origin.');
   }
   const author = await loadImsLib(clientId, ims?.scope || 'AdobeID,openid,gnav');
   const accessToken = author.getAccessToken();
@@ -847,7 +979,7 @@ export function createFieldsEditor(opts = {}) {
  *   - `pagePath` the current document path (string or getter) that scopes the
  *     `page` column of wires/bindings.
  *   - `onChange(json, action)` fires after every user mutation; the host
- *     persists via `studio.saveWiring` and calls `reload()`.
+ *     persists via `studio.saveWiring` and applies the result live.
  *   - `status(text)` reports save/auth state to the host's status line.
  * @returns {object} canvas controller
  */
@@ -1322,16 +1454,38 @@ export function blocksFromHtml(html) {
 }
 
 /**
- * Reload the in-page block bus so freshly-saved wiring takes effect without a
- * full page refresh (plan 2b step 4: `window.hlx.blockBus.reload()`). No-op in
- * the palette (no live bus). Browser-only.
- * @returns {boolean} true if a bus was reloaded
+ * Apply a freshly-saved wiring payload to the in-page block bus so live
+ * blocks (e.g. the smart-form fields) update without a page reload — the CDN
+ * copy can lag the DA source, so re-fetching (`blockBus.reload()`) right
+ * after a save may still serve stale wiring. No-op in the palette (no live
+ * bus). Browser-only.
+ * @returns {boolean} true if a bus applied the payload
  */
-export function reloadBlockBus() {
+export function applyWiringToPage(json) {
   if (typeof window !== 'undefined' && window.hlx && window.hlx.blockBus
-    && typeof window.hlx.blockBus.reload === 'function') {
-    window.hlx.blockBus.reload();
+    && typeof window.hlx.blockBus.applyWiring === 'function') {
+    window.hlx.blockBus.applyWiring(json);
     return true;
   }
   return false;
+}
+
+/**
+ * Publish a saved wiring: apply it to the live page immediately, then trigger
+ * an Admin preview so other clients pick it up. A preview failure is returned,
+ * not thrown — the local apply already made the change visible.
+ * @param {object} studio from {@link createStudio}
+ * @param {object} json the saved wiring document
+ * @param {string[]} [paths] preview paths (default: the wiring document)
+ * @returns {Promise<{applied:boolean,previewError:?Error}>}
+ */
+export async function publishSavedWiring(studio, json, paths = [WIRING_PATH]) {
+  const applied = applyWiringToPage(json);
+  let previewError = null;
+  try {
+    await studio.preview(paths);
+  } catch (err) {
+    previewError = err instanceof Error ? err : new Error(String(err));
+  }
+  return { applied, previewError };
 }

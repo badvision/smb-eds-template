@@ -7,8 +7,9 @@
  * wires. Authors click a node for the plain-English binding inspector, drag
  * from an output port to a block to add a wire, and click a wire to edit or
  * delete it. Saving writes `/config/wiring.json` back through the shared DA
- * Source client (wiring-studio.js), triggers an Admin preview, and calls
- * `window.hlx.blockBus.reload()` so the new connections work immediately.
+ * Source client (wiring-studio.js), triggers an Admin preview, and applies the
+ * saved payload to `window.hlx.blockBus` so the new connections work
+ * immediately. Auth rides the DA auth handoff app (`tools/wiring-auth`).
  *
  * PRODUCTION-LEAK IMMUNITY (plan §5 gate 2) — this is the load-bearing gate:
  *   - This module has ZERO side effects on import. Importing it injects
@@ -36,7 +37,8 @@ import {
   createStudio,
   createCanvas,
   readLiveBlocks,
-  reloadBlockBus,
+  publishSavedWiring,
+  mountDaAuthPanel,
   WIRING_PATH,
   WiringConflictError,
   createWiringSaver,
@@ -94,21 +96,20 @@ function setStatus(text) {
   if (statusEl) statusEl.textContent = text || '';
 }
 
-/** Publish a saved wiring: preview the document and re-apply it to the live page. */
-async function publish() {
-  setStatus('Previewing…');
-  await studio.preview([WIRING_PATH]);
-  return reloadBlockBus();
+/** Publish a saved wiring: apply it to the live page now, preview for others. */
+async function publish(json) {
+  setStatus('Applying & previewing…');
+  return publishSavedWiring(studio, json);
 }
 
-/** Persist the canvas's current wiring, preview it, and reload the block bus. */
+/** Persist the canvas's current wiring, then apply + preview it. */
 async function commit(json, action) {
   if (!save) return;
   try {
     setStatus(`Saving (${action})…`);
     await save(structuredClone(json));
-    const reloaded = await publish();
-    setStatus(reloaded ? 'Saved & live' : 'Saved (reload page to apply)');
+    const { applied, previewError } = await publish(json);
+    setStatus(savedStatus(applied, previewError, false));
   } catch (err) {
     if (!(err instanceof WiringConflictError)) {
       setStatus(`Save failed: ${err.message}`);
@@ -127,10 +128,18 @@ async function commit(json, action) {
     }
     try {
       await save(structuredClone(json), { force: true });
-      const reloaded = await publish();
-      setStatus(reloaded ? 'Saved (overwrote newer changes)' : 'Saved (overwrote newer changes; reload page to apply)');
+      const { applied, previewError } = await publish(json);
+      setStatus(savedStatus(applied, previewError, true));
     } catch (e2) { setStatus(`Save failed: ${e2.message}`); }
   }
+}
+
+/** Accurate, loud status line after a save (never a silent success). */
+function savedStatus(applied, previewError, overwrote) {
+  const base = overwrote ? 'Saved (overwrote newer changes)' : 'Saved';
+  if (previewError) return `${base} — preview trigger failed: ${previewError.message}`;
+  if (!applied) return `${base} (reload page to apply)`;
+  return overwrote ? 'Saved & live (overwrote newer changes)' : 'Saved & live';
 }
 
 function teardown() {
@@ -233,7 +242,11 @@ export async function init() {
   ctx = parsePaletteUrl(pageUrl);
   ctx.referrer = pageUrl;
   ctx.docPath = window.location.pathname;
-  studio = createStudio(ctx);
+  studio = createStudio(ctx, {
+    // The DA sign-in panel renders inside the overlay so its styles load with
+    // the overlay stylesheet.
+    mount: (href, hooks) => mountDaAuthPanel(shadow, href, hooks),
+  });
 
   overlayEl = document.createElement('eds-wiring-overlay');
   // Tag contains a hyphen, so attachShadow is allowed without registering a

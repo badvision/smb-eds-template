@@ -385,3 +385,30 @@ body[data-theme="light"] { background: #f1f5f9; color: #0f172a; }
 body[data-theme="light"] .eds-palette-head { background: #ffffff; border-bottom-color: rgba(15, 23, 42, 0.15); }
 body[data-theme="light"] .eds-context,
 body[data-theme="light"] .eds-status { color: #334155; }
+
+/* --------------------- DA sign-in handoff panel ---------------------- */
+.eds-da-auth-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 72px;
+  z-index: 2147483001;
+  width: 400px;
+  height: 520px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgb(2 6 23 / 0.3);
+}
+.eds-da-auth-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 10px;
+}
+.eds-da-auth-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  padding: 2px 9px;
+}
