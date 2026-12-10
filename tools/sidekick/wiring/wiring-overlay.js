@@ -115,15 +115,16 @@ async function commit(json, action) {
       setStatus(`Save failed: ${err.message}`);
       return;
     }
-    // Open-question #5: someone else edited wiring.json — warn, don't clobber.
+    // Open-question #5: with the rebase in createWiringSaver, a conflict now
+    // means the DA source itself is gone — confirm before recreating it.
     const proceed = (typeof window !== 'undefined' && window.confirm)
       ? window.confirm(
-        'Another author updated /config/wiring.json after you opened it.\n'
-        + 'Save anyway and overwrite their changes?',
+        'The DA source for /config/wiring.json no longer exists.\n'
+        + 'Recreate it from the wiring you edited?',
       )
       : true;
     if (!proceed) {
-      setStatus('Save cancelled (newer changes detected)');
+      setStatus('Save cancelled (DA source missing)');
       return;
     }
     try {

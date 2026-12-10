@@ -52,7 +52,7 @@ test('an unavailable author token prevents source reads, writes and preview', as
   assert.deepEqual(calls, []);
 });
 
-test('a newer source than the preview conflicts before writing, unless the author confirms overwrite', async () => {
+test('a newer source than the preview is rebased onto instead of blocking the write', async () => {
   const remote = structuredClone(wiring);
   remote.wires.data[0].transform = 'map:another->value';
   const writes = [];
@@ -60,6 +60,27 @@ test('a newer source than the preview conflicts before writing, unless the autho
     async getToken() { return 'author'; },
     async detect() {},
     async loadWiring() { return { exists: true, json: remote, lastModified: null }; },
+    async saveWiring(json) { writes.push(json); },
+  }, wiring);
+  const edited = structuredClone(wiring);
+  edited.bindings.data[0].fields = [{ name: 'x' }];
+  await save(edited);
+  assert.equal(writes.length, 1);
+  // the author's edit lands on top of the drifted source...
+  assert.deepEqual(writes[0].bindings.data[0].fields, [{ name: 'x' }]);
+  // ...and the source-side change survives the stale baseline.
+  assert.equal(writes[0].wires.data[0].transform, 'map:another->value');
+  // force still overwrites the source verbatim.
+  await save(wiring, { force: true });
+  assert.deepEqual(writes[1], wiring);
+});
+
+test('a missing DA source conflicts before writing, unless the author confirms recreate', async () => {
+  const writes = [];
+  const save = createWiringSaver({
+    async getToken() { return 'author'; },
+    async detect() {},
+    async loadWiring() { return { exists: false, json: null, lastModified: null }; },
     async saveWiring(json) { writes.push(json); },
   }, wiring);
   await assert.rejects(save(wiring), WiringConflictError);

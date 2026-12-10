@@ -54,8 +54,8 @@ async function startPalette() {
           await save(json);
         } catch (error) {
           if (!(error instanceof WiringConflictError)) throw error;
-          if (!window.confirm('The DA source for /config/wiring.json differs from the wiring you opened.\nSave anyway and overwrite the source?')) {
-            setStatus('Save cancelled (source has other changes)');
+          if (!window.confirm('The DA source for /config/wiring.json no longer exists.\nRecreate it from the wiring you edited?')) {
+            setStatus('Save cancelled (DA source missing)');
             return;
           }
           await save(json, { force: true });

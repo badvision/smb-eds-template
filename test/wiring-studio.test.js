@@ -28,6 +28,7 @@ import {
   removeRow,
   wiresForPage,
   bindingForBlock,
+  rebaseWiring,
 } from '../tools/sidekick/wiring/wiring-studio.js';
 
 /* ------------------------- backend detection ------------------------- */
@@ -267,4 +268,55 @@ test('the smart-form `fields` config column round-trips through the sheet helper
   const saved = bindingForBlock(updated, 'smart-form-1', '/providers');
   assert.deepEqual(saved.fields, nextFields);
   assert.equal(saved.dataSource, '/data/appointment.json'); // unknown columns preserved
+});
+
+/* ------------------------- three-way rebase on save ------------------------- */
+
+const REBASE_BASE = {
+  ':names': ['wires', 'bindings'],
+  wires: { total: 1, offset: 0, limit: 1, data: [{ page: '/a', sourceBlock: 's#1', sourcePort: 'p', targetBlock: 't#1', targetPort: 'p' }] },
+  bindings: {
+    total: 2, offset: 0, limit: 2,
+    data: [
+      { page: '/a', blockId: 'form#1', fields: [{ name: 'a' }] },
+      { page: '/a', blockId: 'list#1', layout: 'cards' },
+    ],
+  },
+};
+
+test('rebase replays author edits onto drifted source rows without clobbering either side', () => {
+  // Author edited form#1's fields and deleted list#1's neighbor row? (no) —
+  // here: author changes form#1; source drifted list#1 and ADDED a row.
+  const edited = structuredClone(REBASE_BASE);
+  edited.bindings.data[0].fields = [{ name: 'a' }, { name: 'b' }];
+  const source = structuredClone(REBASE_BASE);
+  source.bindings.data[1].layout = 'table'; // source-side drift, author never saw it
+  source.bindings.data.push({ page: '/a', blockId: 'extra#1' }); // drift added
+
+  const merged = rebaseWiring(REBASE_BASE, edited, source);
+  const byId = Object.fromEntries(merged.bindings.data.map((r) => [r.blockId, r]));
+  assert.deepEqual(byId['form#1'].fields, [{ name: 'a' }, { name: 'b' }]); // author wins
+  assert.equal(byId['list#1'].layout, 'table'); // source drift wins (author untouched it)
+  assert.ok(byId['extra#1']); // drift addition kept
+  assert.equal(merged.wires.data.length, 1); // untouched sheet from source
+  assert.deepEqual(merged[':names'], ['wires', 'bindings']);
+});
+
+test('rebase honors author deletions and author-added rows', () => {
+  const edited = structuredClone(REBASE_BASE);
+  edited.bindings.data = edited.bindings.data.filter((r) => r.blockId !== 'list#1');
+  edited.bindings.data.push({ page: '/a', blockId: 'new#1' });
+  const source = structuredClone(REBASE_BASE);
+
+  const merged = rebaseWiring(REBASE_BASE, edited, source);
+  const ids = merged.bindings.data.map((r) => r.blockId);
+  assert.ok(!ids.includes('list#1')); // author deleted: stays deleted
+  assert.ok(ids.includes('new#1')); // author added: kept
+});
+
+test('rebase with an identical source is a no-op passthrough of the edits', () => {
+  const edited = structuredClone(REBASE_BASE);
+  edited.wires.data = [];
+  const merged = rebaseWiring(REBASE_BASE, edited, REBASE_BASE);
+  assert.deepEqual(merged.wires.data, []);
 });

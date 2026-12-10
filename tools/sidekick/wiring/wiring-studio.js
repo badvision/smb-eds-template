@@ -790,7 +790,65 @@ function sameJson(a, b) {
     && keys.every((key) => Object.hasOwn(b, key) && sameJson(a[key], b[key]));
 }
 
-/** Guard edits loaded from preview against the current authenticated source. */
+/** Row identity per sheet, for the three-way rebase below. Pure. */
+const SHEET_IDENTITY = {
+  wires: (r) => [r.page, r.sourceBlock, r.sourcePort, r.targetBlock, r.targetPort].join('|'),
+  bindings: (r) => [r.page, r.blockId].join('|'),
+};
+
+/**
+ * Three-way rebase of `edited` (the editor's json: baseline + the author's
+ * changes) onto `source` (the freshly-read authenticated DA source). The
+ * public CDN copy the editor opened can lag (or lead) the DA source, so a
+ * baseline-vs-source mismatch must NOT fail or clobber the write: instead,
+ * the author's edits are replayed onto the source. Per row identity:
+ *   - author changed it            -> the author's row wins
+ *   - source changed it, author didn't -> the source's row wins
+ *   - author deleted it            -> deleted (author intent)
+ *   - only in source (drift added) -> kept
+ *   - only in edited (author added) -> kept
+ * Sheets outside {@link SHEET_IDENTITY} and all envelope metadata come from
+ * the source untouched. Pure.
+ */
+export function rebaseWiring(baseline, edited, source) {
+  let out = { ...source };
+  Object.keys(SHEET_IDENTITY).forEach((sheet) => {
+    const idOf = SHEET_IDENTITY[sheet];
+    const src = getSheet(source, sheet)?.data || [];
+    const base = getSheet(baseline, sheet)?.data || [];
+    const edt = getSheet(edited, sheet)?.data || [];
+    const byId = (rows) => new Map(rows.map((r) => [idOf(r), r]));
+    const srcById = byId(src);
+    const baseById = byId(base);
+    const edtById = byId(edt);
+    const rows = [];
+    src.forEach((r) => {
+      const id = idOf(r);
+      const b = baseById.get(id);
+      const e = edtById.get(id);
+      if (e) {
+        rows.push(sameJson(e, b) ? r : e);
+      } else if (b) {
+        // author deleted it; drop even if the source drifted
+      } else {
+        rows.push(r); // drift the editor never saw: keep
+      }
+    });
+    edt.forEach((e) => {
+      const id = idOf(e);
+      if (!srcById.has(id)) rows.push(e); // author-added row
+    });
+    if (getSheet(out, sheet)) out = setSheet(out, sheet, rows);
+  });
+  return out;
+}
+
+/**
+ * Guard edits loaded from the (possibly stale) public CDN copy against the
+ * current authenticated source: re-read the source on every save and rebase
+ * the author's edits onto it, so neither side's changes are lost and a stale
+ * baseline never blocks (or clobbers) the write.
+ */
 export function createWiringSaver(studio, baseline) {
   return async (json, { force } = {}) => {
     await studio.getToken();
@@ -800,10 +858,11 @@ export function createWiringSaver(studio, baseline) {
       // The CDN can lag behind DA. Only a source response supplies a revision
       // suitable for the existing Last-Modified check before the write.
       const current = await studio.loadWiring();
-      if (!current.exists || !sameJson(baseline, current.json)) {
-        throw new WiringConflictError('/config/wiring.json differs from the wiring you opened');
+      if (!current.exists) {
+        throw new WiringConflictError('/config/wiring.json no longer exists in the DA source');
       }
       baseLastModified = current.lastModified;
+      if (!sameJson(baseline, current.json)) json = rebaseWiring(baseline, json, current.json);
     }
     const saved = await studio.saveWiring(json, { baseLastModified, force });
     baseline = json;
