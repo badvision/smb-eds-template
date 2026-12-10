@@ -62,4 +62,4 @@ function launchTargets() {
     setStatus(`Sign-in failed: ${message}`);
   }
   setTimeout(() => { try { window.close(); } catch { /* not a closable window */ } }, 2500);
-}());
+})();

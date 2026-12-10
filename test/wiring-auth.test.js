@@ -3,12 +3,14 @@
  *
  * Covers the fixed save path: the DA app token handoff (`requestDaToken`,
  * fully dependency-injectable), the live-page apply after a save
- * (`applyWiringToPage` / `publishSavedWiring`), and the DA app URL builders.
+ * (`applyWiringToPage` / `publishSavedWiring`), the DA app URL builders, and a
+ * syntax gate on the handoff app module itself.
  * Runs with `node --test test/wiring-auth.test.js`.
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 
 import {
   DA_APP_PATH,
@@ -37,6 +39,11 @@ test('daAuthPanelUrl targets the repo DA app with ref/origin/request params', ()
 test('daAuthFrameOrigin mirrors the preview.da.live origin the app is served from', () => {
   assert.equal(daAuthFrameOrigin(CTX), FRAME_ORIGIN);
   assert.equal(daAuthFrameOrigin({ org: CTX.org, site: CTX.site }), `https://main--${CTX.site}--${CTX.org}.preview.da.live`);
+});
+
+test('the DA auth handoff app parses as ESM (syntax gate)', () => {
+  const file = new URL('../tools/wiring-auth/wiring-auth.js', import.meta.url);
+  execFileSync(process.execPath, ['--check', file.pathname], { stdio: 'pipe' });
 });
 
 /* ------------------------- requestDaToken handoff ------------------------- */
