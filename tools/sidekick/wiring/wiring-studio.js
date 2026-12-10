@@ -892,11 +892,12 @@ function isSmartFormBlock(b) {
 
 /**
  * The smart-form "Fields" editor: lists the binding row's `fields` config and
- * lets the author add / edit / remove fields (label, name, type, required,
- * plus pipe-separated `options` for selects). Every mutation reports the new
- * fields array through `onChange(fields)` so hosts persist it through the
- * SAME wiring save path as every other edit (`createWiringSaver` → save +
- * preview). Per-field unknown keys are preserved on edit.
+ * lets the author add / edit / remove / REORDER fields (label, name, type,
+ * required, plus pipe-separated `options` for selects). Every mutation reports
+ * the new fields array through `onChange(fields)` so hosts persist it through
+ * the SAME wiring save path as every other edit (`createWiringSaver` → save +
+ * preview). Per-field unknown keys are preserved on edit; reordering is a
+ * pure array reorder (rows keep their identity and unknown keys).
  *
  * Pure DOM; no side effects until called (safe to import in Node).
  *
@@ -917,6 +918,13 @@ export function createFieldsEditor(opts = {}) {
   const removeAt = (index) => {
     const next = list.slice();
     next.splice(index, 1);
+    commit(next);
+  };
+  const moveAt = (from, to) => {
+    if (from === to || from < 0 || from >= list.length || to < 0 || to >= list.length) return;
+    const next = list.slice();
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
     commit(next);
   };
   const addField = () => {
@@ -999,12 +1007,29 @@ export function createFieldsEditor(opts = {}) {
         row.append(opts.wrap);
       }
 
+      // Move up / move down: reorder the fields array (the submit row is a
+      // normal row — wherever it sits is where the button renders).
+      const what = fd.label || fd.name || `field ${index + 1}`;
+      const mkMove = (dir, glyph) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `eds-btn eds-field-move-btn eds-field-move--${dir < 0 ? 'up' : 'down'}`;
+        btn.textContent = glyph;
+        btn.setAttribute('aria-label', `Move ${what} ${dir < 0 ? 'up' : 'down'}`);
+        btn.disabled = index === (dir < 0 ? 0 : list.length - 1);
+        btn.addEventListener('click', () => moveAt(index, index + dir));
+        return btn;
+      };
+      const actions = document.createElement('div');
+      actions.className = 'eds-field-actions';
+      actions.append(mkMove(-1, '↑'), mkMove(1, '↓'));
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'eds-btn eds-btn--danger eds-field-remove';
       remove.textContent = 'Remove';
       remove.addEventListener('click', () => removeAt(index));
-      row.append(remove);
+      actions.append(remove);
+      row.append(actions);
 
       rows.append(row);
     });

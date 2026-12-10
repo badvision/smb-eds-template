@@ -155,6 +155,83 @@ test('a seeded out-of-list type (submit) stays selectable in the Type dropdown',
   assert.ok(values.includes('text'));
 });
 
+/* ------------------------------ reorder ------------------------------ */
+
+const moveBtn = (row, dir) => findAll(row, (el) => el._classes.has(`eds-field-move--${dir}`))[0];
+
+test('Fields editor reorders fields via move buttons, preserving unknown keys', () => {
+  installDom();
+  const fields = [
+    { name: 'a', label: 'A', type: 'text', keep: 1 },
+    { name: 'b', label: 'B', type: 'email', keep: 2 },
+  ];
+  const changes = [];
+  const editor = createFieldsEditor({ fields, onChange: (f) => changes.push(f) });
+
+  const rows = byClass(editor, 'eds-field-row');
+  assert.ok(moveBtn(rows[1], 'up'), 'move-up control present');
+  assert.equal(moveBtn(rows[1], 'up').getAttribute('aria-label'), 'Move B up');
+  fire(moveBtn(rows[1], 'up'), 'click');
+
+  assert.equal(changes.length, 1);
+  // Pure reorder: same row objects (identity), same keys, new order.
+  assert.equal(changes[0].length, 2);
+  assert.equal(changes[0][0], fields[1]);
+  assert.equal(changes[0][1], fields[0]);
+  assert.deepEqual(changes[0][0], { name: 'b', label: 'B', type: 'email', keep: 2 });
+  // The editor rebuilt itself in the new order.
+  const rebuilt = byClass(editor, 'eds-field-row');
+  assert.equal(textInputs(rebuilt[0])[0].value, 'B');
+  assert.equal(textInputs(rebuilt[1])[0].value, 'A');
+
+  // Move down works the same way.
+  fire(moveBtn(byClass(editor, 'eds-field-row')[0], 'down'), 'click');
+  assert.equal(changes.length, 2);
+  assert.equal(changes[1][0], fields[0]);
+  assert.equal(changes[1][1], fields[1]);
+});
+
+test('Fields editor disables move up on the first row and move down on the last (no-op clicks)', () => {
+  installDom();
+  const changes = [];
+  const editor = createFieldsEditor({ fields: seedFields(), onChange: (f) => changes.push(f) });
+  const rows = byClass(editor, 'eds-field-row');
+  assert.equal(moveBtn(rows[0], 'up').disabled, true);
+  assert.equal(moveBtn(rows[0], 'down').disabled, false);
+  assert.equal(moveBtn(rows[1], 'up').disabled, false);
+  assert.equal(moveBtn(rows[1], 'down').disabled, true);
+
+  fire(moveBtn(rows[0], 'up'), 'click');
+  fire(moveBtn(rows[1], 'down'), 'click');
+  assert.equal(changes.length, 0, 'end-of-list moves never report a change');
+});
+
+test('the submit row is a normal movable row', () => {
+  installDom();
+  const submit = { name: 'submit', label: 'Request appointment', type: 'submit' };
+  const email = { name: 'email', label: 'Email', type: 'email' };
+  const changes = [];
+  const editor = createFieldsEditor({ fields: [email, submit], onChange: (f) => changes.push(f) });
+  fire(moveBtn(byClass(editor, 'eds-field-row')[1], 'up'), 'click');
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0][0], submit);
+  assert.equal(changes[0][1], email);
+});
+
+test('reorder flows through the inspector onChange with the new order in the wiring', () => {
+  const { canvas, host, changes } = openStudio();
+  selectNode(host, 'smart-form-1');
+
+  const rows = byClass(host, 'eds-field-row');
+  fire(moveBtn(rows[0], 'down'), 'click');
+
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].action, 'edit:fields');
+  const row = canvas.getWiring().bindings.data.find((r) => r.blockId === 'smart-form-1');
+  assert.deepEqual(row.fields.map((f) => f.name), ['email', 'full_name']);
+  assert.equal(row.dataSource, '/data/appointment.json'); // unknown columns preserved
+});
+
 /* ------------------------- canvas + save integration ------------------------- */
 
 function wiringFixture() {
