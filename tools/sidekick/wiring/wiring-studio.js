@@ -597,6 +597,10 @@ function loadImsLib(clientId, scope) {
 /** The DA app that performs the IMS handoff on da.live (no extension). */
 export const DA_APP_PATH = 'tools/wiring-auth/wiring-auth';
 
+/** How long the author may take to complete DA sign-in in the handoff panel
+ *  (the one-time app trust prompt plus, at worst, a full sign-in). */
+export const DA_AUTH_TIMEOUT_MS = 600000;
+
 /** Origin the DA app iframe is served from for this site + ref. */
 export function daAuthFrameOrigin(ctx) {
   return `https://${ctx.ref || 'main'}--${ctx.site}--${ctx.org}.preview.da.live`;
@@ -653,7 +657,7 @@ export function requestDaToken(ctx, opts = {}) {
   const origin = opts.origin || (typeof window !== 'undefined' ? window.location.origin : '');
   const request = opts.request
     || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-  const timeoutMs = opts.timeoutMs || 180000;
+  const timeoutMs = opts.timeoutMs || DA_AUTH_TIMEOUT_MS;
   const addListener = opts.addListener || ((fn) => window.addEventListener('message', fn));
   const removeListener = opts.removeListener || ((fn) => window.removeEventListener('message', fn));
   const mount = opts.mount
